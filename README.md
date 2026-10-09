@@ -26,7 +26,7 @@
 组件的输入、输出和替换约定见 [组件说明](src/swarm_rescue/solutions/components/README.md)。
 
 - 算法改动限定在 `src/swarm_rescue/solutions/`；新增算法依赖写根目录 `req.txt`。
-- 协作说明和检查规则可维护在 `README.md`、`.gitignore`、`.github/`，这不属于比赛算法修改。
+- 协作说明和检查规则可维护在 `README.md`、`GIT_QUICKSTART.md`、`.gitignore`、`.github/`，这不属于比赛算法修改。
 - 框架、地图、官方配置和评分逻辑保留原样；只使用合法测量及收到的消息，不使用真值或队友对象的真实位置。
 - 修改共享参数、地图编码、消息格式、主入口或其他课题接口前，先与对应成员确认。
 - 仓库包含完整运行代码、官方地图/配置/资源、检查工具和必要开发资料。测试结果、汇报、临时配置放在 `local_artifacts/` 或 `results_swarm_rescue/`，不提交。
@@ -50,31 +50,9 @@ git config user.email "GitHub设置中的提交邮箱或noreply邮箱"
 
 ## 日常开发
 
-每个任务单独建分支，例如 `feature/mapping-ray-update`、`feature/placement-site-rule`、`feature/control-exploration`。以下以建图任务为例：
+常用指令见 [小组 Git 操作速查](GIT_QUICKSTART.md)，包括首次拉取、建分支、提交推送、同步主线、PR 合并和冲突处理。
 
-```bash
-git status
-git switch main
-git pull --ff-only origin main
-git switch -c feature/mapping-ray-update
-
-# 修改、检查通过后，只暂存本次相关文件
-git add src/swarm_rescue/solutions/components/mapping.py
-git diff --cached
-git commit -m "mapping: improve ray observations"
-git push -u origin feature/mapping-ray-update
-```
-
-切换分支前先提交或保存未完成修改。后续在同一分支提交后直接 `git push`；不要多人同时写同一个远程工作分支。
-
-开发中同步最新主线，在自己的工作分支执行：
-
-```bash
-git fetch origin
-git merge origin/main
-```
-
-遇到冲突时确认双方意图，修改冲突文件，再 `git add 文件`、`git commit`、运行检查并 `git push`；无法继续时用 `git merge --abort` 退出本次合并。优先通过主线取得队友已合并的代码，需要依赖队友未合并分支时先约定接口和合并顺序。
+每个任务单独建分支，例如 `feature/mapping-ray-update`、`feature/placement-site-rule`、`feature/control-exploration`。切换分支前先提交或保存未完成修改；不要多人同时写同一个远程工作分支。优先通过主线取得队友已合并的代码，需要依赖队友未合并分支时先约定接口和合并顺序。
 
 ## 检查与合并
 
@@ -93,10 +71,4 @@ git merge origin/main
 
 `main` 由 dyesyn 审阅并使用 Squash merge 合入。成员只推自己的功能分支，不直接推主线、不强推。当前私有仓库没有平台强制的分支保护，这些是小组共同遵守的约定；GitHub 自动检查会报告违规变更或测试失败，但不会单独阻止所有主线写入。
 
-PR 合并后，下个任务从最新主线开始：
-
-```bash
-git switch main
-git pull --ff-only origin main
-git switch -c feature/mapping-next-task
-```
+PR 合并后，所有人更新本地主线；下个任务从最新主线建立新分支。

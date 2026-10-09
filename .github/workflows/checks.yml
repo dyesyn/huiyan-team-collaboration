@@ -24,7 +24,7 @@ jobs:
           import os, subprocess
           raw = subprocess.check_output(['git', 'diff', '--name-only', '-z', os.environ['BASE_SHA'], 'HEAD'])
           paths = [p.decode() for p in raw.split(b'\0') if p]
-          allowed_files = {'req.txt', 'README.md', '.gitignore'}
+          allowed_files = {'req.txt', 'README.md', 'GIT_QUICKSTART.md', '.gitignore'}
           allowed_prefixes = ('src/swarm_rescue/solutions/', '.github/')
           rejected = [p for p in paths if p not in allowed_files and not p.startswith(allowed_prefixes)]
           if rejected:
