@@ -91,6 +91,8 @@ tests/map_score/__pycache__/
 /项目理解与初步思路.md
 /src/swarm_rescue/solutions/EXPERIMENT_V1.md
 /src/swarm_rescue/solutions/EXPERIMENT_V2.md
+/README_OFFICIAL.md
+/src/swarm_rescue/solutions/slice_validation/README.md
 
 # Untouched official backup; never include this duplicate project
 /swarm-eod-main/

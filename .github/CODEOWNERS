@@ -1,6 +1,2 @@
-# main integration owner; teammate accounts will be filled in later.
+# Reviewer metadata only; collaborator access is granted in repository Settings.
 * @dyesyn
-
-# Mapping teammate: components/mapping.py and, by agreement, team_evidence.py
-# Placement teammate: components/placement.py (decision class first)
-# dyesyn: motion, team behavior, radio, submission, entry and shared parameters
