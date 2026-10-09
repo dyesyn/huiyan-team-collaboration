@@ -1,0 +1,44 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check allowed change scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          raw = subprocess.check_output(['git', 'diff', '--name-only', '-z', os.environ['BASE_SHA'], 'HEAD'])
+          paths = [p.decode() for p in raw.split(b'\0') if p]
+          allowed_files = {'req.txt', 'README.md', '.gitignore'}
+          allowed_prefixes = ('src/swarm_rescue/solutions/', '.github/')
+          rejected = [p for p in paths if p not in allowed_files and not p.startswith(allowed_prefixes)]
+          if rejected:
+              raise SystemExit('Forbidden framework/map/config changes:\n' + '\n'.join(rejected))
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies for pure checks
+        run: python -m pip install numpy opencv-python-headless PyYAML
+      - name: Component, communication and submission checks
+        env:
+          PYTHONPATH: src
+        run: |
+          python -B -m swarm_rescue.solutions.component_checks
+          python -B -m swarm_rescue.solutions.team_checks
+          python -B scripts/check_submission.py
