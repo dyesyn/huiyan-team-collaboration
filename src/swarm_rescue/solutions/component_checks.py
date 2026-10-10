@@ -118,6 +118,117 @@ class Checks(unittest.TestCase):
         self.assertEqual(self.reason(now=1720, all_bombs=False), 'coordinated timestep fallback')
         self.assertEqual(self.reason(elapsed_walltime=81, elected=False, all_bombs=False), 'walltime emergency reserve')
 
+    def test_density_value_placement_evaluates_wall_clusters_and_separation(self):
+        from swarm_rescue.solutions.components.placement import DensityValuePlacement
+        strategy = DensityValuePlacement(min_wall_cells=4)
+        grid = ExplorationMap((800, 600), DEFAULTS)
+        # Empty grid: no wall cells
+        obs = Measurements(position=np.array([0., 0.]), heading=0.0,
+                           velocity=np.array([0.5, 0.]), lidar=np.full(181, 100.0), semantic=[])
+        # Rejects empty space
+        self.assertFalse(strategy.choose_site(obs, 100, DEFAULTS, (), grid=grid))
+
+        # Add wall cells inside blast radius (r, c around centre)
+        r, c, _ = grid.indices(0.0, 0.0)
+        grid.state[r - 5:r + 5, c + 8] = 2  # WALL
+        self.assertTrue(strategy.choose_site(obs, 100, DEFAULTS, (), grid=grid))
+
+        # Rejects if close to another bomb
+        self.assertFalse(strategy.choose_site(obs, 100, DEFAULTS, [(10.0, 0.0)], grid=grid))
+
+    def test_heterogeneous_role_placement_enforces_scout_bomber_roles(self):
+        from swarm_rescue.solutions.components.placement import HeterogeneousRolePlacement, DensityValuePlacement
+        placement = HeterogeneousRolePlacement(scout_ids=(0, 1, 2), bomber_ids=(3, 4))
+        grid = ExplorationMap((800, 600), DEFAULTS)
+        r, c, _ = grid.indices(0.0, 0.0)
+        grid.state[r - 5:r + 5, c + 8] = 2
+        obs = Measurements(position=np.array([0., 0.]), heading=0.0,
+                           velocity=np.array([0.5, 0.]), lidar=np.full(181, 100.0), semantic=[])
+
+        # Scout (ID 0) always rejects (focuses purely on mapping)
+        self.assertFalse(placement.choose_site(obs, 100, DEFAULTS, (), grid=grid, identifier=0))
+        self.assertFalse(placement.choose_site(obs, 100, DEFAULTS, (), grid=grid, identifier=1))
+
+        # Bomber (ID 3) accepts on verified wall cluster
+        self.assertTrue(placement.choose_site(obs, 100, DEFAULTS, (), grid=grid, identifier=3))
+        self.assertTrue(placement.choose_site(obs, 100, DEFAULTS, (), grid=grid, identifier=4))
+
+    def test_frontier_and_nbv_exploration_target_selection(self):
+        from swarm_rescue.solutions.components.exploration import FrontierExploration, NextBestViewExploration
+        frontier_strat = FrontierExploration()
+        nbv_strat = NextBestViewExploration()
+        grid = ExplorationMap((800, 600), DEFAULTS)
+
+        # Create known free region around origin and unknown elsewhere
+        r, c, _ = grid.indices(0.0, 0.0)
+        grid.state[r - 10:r + 10, c - 10:c + 10] = 1  # FREE
+
+        obs = Measurements(position=np.array([0., 0.]), heading=0.0,
+                           velocity=np.array([0., 0.]), lidar=np.full(181, 80.0), semantic=[])
+
+        # Frontier target should be found at boundary of known free area
+        target = frontier_strat.select_target(0, obs, grid, peers={}, now=100)
+        self.assertIsNotNone(target)
+        self.assertIsInstance(target, tuple)
+        self.assertEqual(len(target), 2)
+
+        # Peer repulsion shifts target
+        peer_nearby = {1: (100, target)}
+        target_repulsed = frontier_strat.select_target(0, obs, grid, peers=peer_nearby, now=100)
+        self.assertIsNotNone(target_repulsed)
+
+        # NBV target selection
+        nbv_target = nbv_strat.select_target(0, obs, grid, peers={}, now=100)
+        self.assertIsNotNone(nbv_target)
+        self.assertEqual(len(nbv_target), 2)
+
+    def test_hierarchical_exploration_three_layer_pipeline(self):
+        from swarm_rescue.solutions.components.exploration import (
+            HierarchicalExploration, VoIArbitrator, NBVCandidateGenerator, TaskGraphTourScheduler
+        )
+        hier_strat = HierarchicalExploration(time_limit=2000)
+        grid = ExplorationMap((800, 600), DEFAULTS)
+
+        r, c, _ = grid.indices(0.0, 0.0)
+        grid.state[r - 12:r + 12, c - 12:c + 12] = 1  # FREE
+
+        obs = Measurements(position=np.array([0., 0.]), heading=0.0,
+                           velocity=np.array([0., 0.]), lidar=np.full(181, 80.0), semantic=[])
+
+        target = hier_strat.select_target(0, obs, grid, peers={}, now=200)
+        self.assertIsNotNone(target)
+        self.assertIsInstance(target, tuple)
+        self.assertEqual(len(target), 2)
+        # Verify mode arbitration
+        self.assertIn(hier_strat.current_mode, [VoIArbitrator.MODE_PROBE, VoIArbitrator.MODE_COMMIT])
+
+    def test_cluster_assignment_placement_pipeline(self):
+        from swarm_rescue.solutions.components.placement import ClusterAssignmentPlacement
+        placement = ClusterAssignmentPlacement(blast_radius_px=96.0, bomb_separation_px=60.0)
+        grid = ExplorationMap((800, 600), DEFAULTS)
+
+        # Free corridor
+        grid.state[10:90, 10:70] = 1
+        # Two wall clusters
+        grid.state[30:40, 25:35] = 2
+        grid.state[65:75, 45:55] = 2
+
+        drone_positions = {0: (0.0, 0.0), 1: (50.0, 50.0)}
+        clusters = placement._cluster_candidates(grid, num_clusters=4)
+        self.assertGreaterEqual(len(clusters), 1)
+
+        # Verify separation constraint between clusters
+        for i in range(len(clusters)):
+            for j in range(i + 1, len(clusters)):
+                dist = math.hypot(clusters[i].world_pos[0] - clusters[j].world_pos[0],
+                                  clusters[i].world_pos[1] - clusters[j].world_pos[1])
+                self.assertGreaterEqual(dist, 59.9)
+
+        # Verify assignment does not exceed 2 targets per drone
+        routes = placement._assign_routes(drone_positions, clusters)
+        for sid, assigned in routes.items():
+            self.assertLessEqual(len(assigned), 2)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

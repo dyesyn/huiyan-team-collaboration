@@ -1,4 +1,4 @@
-"""Production team exploration built on the preserved v1 placement controller."""
+import math
 import time
 import numpy as np
 from swarm_rescue.solutions.my_place_drone import MyPlaceDrone
@@ -8,7 +8,21 @@ from swarm_rescue.solutions.team_evidence import WallEvidence
 from swarm_rescue.solutions.team_radio import TeamRadio
 from swarm_rescue.solutions.team_behavior import TeamBehavior
 from swarm_rescue.solutions.components.mapping import RadarMapping
-from swarm_rescue.solutions.components.placement import AlongRoutePlacement, BombDeployment
+from swarm_rescue.solutions.components.placement import (
+    PlacementStrategy,
+    AlongRoutePlacement,
+    DensityValuePlacement,
+    HeterogeneousRolePlacement,
+    ClusterAssignmentPlacement,
+    BombDeployment,
+)
+from swarm_rescue.solutions.components.exploration import (
+    ExplorationStrategy,
+    ReactiveExploration,
+    FrontierExploration,
+    NextBestViewExploration,
+    HierarchicalExploration,
+)
 from swarm_rescue.solutions.components.submission import SubmissionPolicy
 
 
@@ -16,6 +30,7 @@ class CooperativePlaceDrone(MyPlaceDrone):
     PARAMETERS = DEFAULTS
     MAP_CLASS = RadarMapping
     PLACEMENT_CLASS = AlongRoutePlacement
+    EXPLORATION_CLASS = None
 
     def __init__(self, identifier=None, misc_data=None, display_lidar_graph=False, **kwargs):
         super().__init__(identifier=identifier, misc_data=misc_data, display_lidar_graph=display_lidar_graph, **kwargs)
@@ -24,6 +39,9 @@ class CooperativePlaceDrone(MyPlaceDrone):
         self.team = TeamBehavior(int(self.identifier), self.p)
         self.placement = self.PLACEMENT_CLASS()
         self.deployment = BombDeployment(int(self.identifier), self.p)
+        self.exploration = self.EXPLORATION_CLASS() if self.EXPLORATION_CLASS else None
+        self.exploration_target = None
+        self.last_target_plan = -1000
         self.ordinary_mode = 'sensor_missing'
 
     def control(self):
@@ -51,6 +69,18 @@ class CooperativePlaceDrone(MyPlaceDrone):
         mark = time.perf_counter()
         angles = self.lidar_rays_angles()
         sites = tuple(event[3] for event in self.radio.bombs.values())
+        if self.exploration and obs.position is not None:
+            reached = (self.exploration_target is not None and
+                       np.linalg.norm(np.asarray(self.exploration_target) - obs.position) < 24.0)
+            if now - self.last_target_plan >= 32 or (reached and now - self.last_target_plan >= 8):
+                peers = self.radio.positions(now) if self.radio else {}
+                self.exploration_target = self.exploration.select_target(
+                    int(self.identifier), obs, self.grid, peers, now
+                )
+                self.last_target_plan = now
+            if self.exploration_target is not None and now >= self.motion.escape_until and now >= self.motion.turn_until:
+                vector = np.asarray(self.exploration_target) - obs.position
+                self.motion.travel_angle = math.atan2(vector[1], vector[0])
         self.team.observe(obs, self.grid, self.radio, now, angles)
         before = self.motion.modes.copy()
         ordinary = self.motion.command(obs, self.grid, self.radio.positions(now), now, angles, sites)
@@ -83,8 +113,14 @@ class CooperativePlaceDrone(MyPlaceDrone):
                          tuple(event[3] for event in self.radio.bombs.values()))
 
     def _choose_bomb_site(self, obs, now):
-        return self.placement.choose_site(obs, now, self.p,
-                                          tuple(event[3] for event in self.radio.bombs.values()))
+        peers = self.radio.positions(now) if self.radio else {}
+        return self.placement.choose_site(
+            obs, now, self.p,
+            tuple(event[3] for event in self.radio.bombs.values()),
+            grid=self.grid,
+            identifier=int(self.identifier),
+            peers=peers,
+        )
 
     def _confirm_placement(self, now):
         inventory = self.carried_bombs_count()
