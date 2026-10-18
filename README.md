@@ -2,7 +2,52 @@
 
 比赛红方算法的小组私有开发仓库。每人使用独立的本地副本，在自己的功能分支开发，通过 Pull Request（PR）合入稳定主线 `main`。
 
-当前入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `CooperativePlaceDrone`。默认使用粗栅格建图、反馈限速与左右收益避障、轨迹记忆、随遇通信补传、有限合群、同向疏开和沿途基础布弹。扫墙合作与小墙岛过滤默认关闭。
+开始工作前先读[AGENTS.md](AGENTS.md)，继续开发前按其中规则保护未提交成果。
+
+当前红方入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV1Drone`（Baseline v1，完整Fused v11c）。蓝方入口保持不变。旧`CooperativePlaceDrone`保留，便于回退。
+
+## Baseline v1：团队阶段基线
+
+统一入口为`my_drone_eval.py::drone_class_for_mode("place")`，返回`BaselineV1Drone`。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
+
+- 探索与执行：Frontier候选、已知自由空间BFS、目标持续性、低增益局部循环退出；Mission协调探索、有限布弹调整和有界信息交接，Motion保留避障/脱困及物理反馈。
+- 建图与通信：四态概率地图，稀疏合法语义识别非墙障碍；单扫描去重、相关视点限频、语义保护、带时间/来源的LWW合并。通信外层仍为10项`team-v2`，地图编码为`four-state-v1`，本机事件有保底发送机会。概率不跨机直接求和；五机应统一运行本基线，不能与旧三态地图策略直接混编。
+- 布弹：局部均匀/几何候选、逐像素加权新增墙体覆盖和有限两弹并集评价，已确认炸弹与有效意图只扣已覆盖墙体。内部墙1、外框0.5，爆炸半径取运行时尺寸；不扣自由空间爆炸圆重叠。接近核验、短BFS调整、0→1脉冲与库存减少确认形成执行闭环。
+- 提交：本机绝对Known≥97%后，结合有限窗口内的新增地图/墙体信息和时间成本收尾，保留确定性时隙、库存/任务的有界宽限及真实截止兜底。该机制不保证全队库存清零，正式成绩会单列剩余库存。
+
+**来源与贡献**
+
+控制、Frontier/BFS/Mission/Motion适配、四态语义、通信调度/意图与动态提交、局部布弹执行由dyesyn侧完成。队友成果使用如下：
+
+| 来源 | 实际使用方式 | 未采用内容 |
+|---|---|---|
+| qiyazhong57-png（ray），[1d1f300](https://github.com/dyesyn/huiyan-team-collaboration/commit/1d1f300240a6f063b7126aa1951fe10c676657c4) | 提取exp001单机有界log-odds与滞回分类主体，适配为`ProbabilityMapping`；四态/LWW/去相关保护由本方补齐 | 整套mapping.py、概率块通信、exp006扫描匹配；exp007无膨胀导出与现有严格WALL导出重复 |
+| zboheng53-jpg，[183f7ff](https://github.com/dyesyn/huiyan-team-collaboration/commit/183f7ff80f8bbc70d16c19697e636aea057645c0) | 参考墙体密度、覆盖集合去重、贪心边际及短序列并集思想，重写为`PixelWallValue`、`local_portfolio`、`weighted_pair`并接入原执行链 | 未直接运行`ClusterAssignmentPlacement`/`TaskGraphTourScheduler`整类；未集成全图任务分配、POMCP或Pareto原型 |
+
+**五图双轮正式验证**
+
+固定种子`2026101801`和`2026101802`，每图5机、每机2弹，官方原时间/资源上限，competition模式。地图与时间列均为/100，炸墙为/20，小计为/80（0.5×地图＋炸墙＋0.1×时间）；蓝方难度pending，不填0，不报告虚构的/100总分。
+
+| 地图（两轮均值） | 地图 /100 | 炸墙 /20 | 时间 /100 | 小计 /80 | 投放均数 /10 |
+|---|---:|---:|---:|---:|---:|
+| Map01 | 72.53 | 9.70 | 79.75 | 53.94 | 8.5 |
+| Map02 | 70.22 | 11.09 | 100.00 | 56.20 | 10.0 |
+| Map03 | 76.37 | 11.67 | 100.00 | 59.85 | 10.0 |
+| Map04 | 68.69 | 6.19 | 78.52 | 48.39 | 10.0 |
+| Map05 | 66.35 | 8.91 | 100.00 | 52.09 | 10.0 |
+| ALL | 70.83 | 9.51 | 91.65 | 54.09 | 9.7 |
+
+十轮小计范围48.13～60.81/80，标准差3.89；10/10轮正常提交，9/10轮十弹完成，真实放弹和确认共97枚，剩余3枚。
+
+已知限制：部分种子会在有界提交收尾时残留库存；墙体偏位/漏面、失联后的地图交付与局部运动仍有提升空间。当前阶段基线用于继续协作，不代表已优于所有旧候选或完成蓝方难度优化。
+
+```bash
+# 已有项目环境继续使用，不重建；首次安装见后文。
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101801 --output local_artifacts/my_baseline_review
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_contract_checks
+```
+
+每个种子使用独立进程，输出目录不能复用；需要可用显示环境，Linux可使用现有`DISPLAY=:0`或适当的Xvfb。回退时显式选择旧类并保留当前默认发布版本；历史本地研究与原始日志不随主线上传。
 
 ## 成员加入
 
@@ -62,7 +107,7 @@ git config user.email "GitHub设置中的提交邮箱或noreply邮箱"
 .venv/bin/python -B scripts/check_submission.py
 
 # 默认算法，Map01 一轮，5机，正式竞赛模式
-.venv/bin/python -B -m swarm_rescue.solutions.team_validation --variant team --maps Map01 --trials 1 --drones 5 --output results_swarm_rescue/local_validation
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map01 --seed 2026101801 --output results_swarm_rescue/local_validation
 ```
 
 组件检查无需图形环境；整轮评测需要可用的显示服务，`headless` 不等于无需图形依赖。成绩对比使用相同地图、种子、机数和评测模式；布局难度 pending 时不把占位 0 当成有效分数。静态检查可能提示独立离线绘图工具的 `imshow`，这些工具不进入正式控制入口。

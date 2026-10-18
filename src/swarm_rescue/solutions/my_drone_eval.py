@@ -1,7 +1,7 @@
-from swarm_rescue.solutions.cooperative_place_drone import CooperativePlaceDrone
+from swarm_rescue.solutions.baseline_v1 import BaselineV1Drone
 from swarm_rescue.solutions.my_drone_rescue_example import MyDroneRescueExample
 
-PLACE_DRONE_CLASS = CooperativePlaceDrone
+PLACE_DRONE_CLASS = BaselineV1Drone
 
 def drone_class_for_mode(mode: str):
     if mode == "place":
@@ -9,5 +9,5 @@ def drone_class_for_mode(mode: str):
     return MyDroneRescueExample
 
 
-class MyDroneEval(CooperativePlaceDrone):
+class MyDroneEval(BaselineV1Drone):
     pass

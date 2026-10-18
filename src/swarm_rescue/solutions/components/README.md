@@ -1,6 +1,25 @@
-# 合作修改入口
+# Baseline v1组件使用
 
-默认入口 `my_drone_eval.py` → `CooperativePlaceDrone`。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
+默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV1Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
+
+| 关注点 | 当前有效入口 |
+|---|---|
+| 建图 | `probability_mapping.py::ProbabilityMapping` → `FourStateMapping`；exp001倍率1.0 |
+| 导航 | `frontier_planner.py`、`fused_v2_navigation.py`、`fused_v5_navigation.py`、`path_navigation.py` |
+| Mission及协同 | `mission_manager.py`、`mission_navigation.py`、`mission_handoff.py`、`local_cycle.py` |
+| 地图/意图通信 | `FairMapRadio` → `FourStateRadio`；`placement_intents.py` |
+| 布弹与物理确认 | `opportunity_portfolio.py`、`geometric_placement.py`；`BombDeployment`仍为物理执行器 |
+| 收尾与提交 | `adaptive_submission.py`；绝对Known≥97%、有界延后和实际截止 |
+
+四态值为0未知、1自由、2计分墙、3非墙障碍；只有1可导航，只有2进入墙体收益和二值提交。团队地图块保留four-state-v1语义版本，不发送概率和、不将重复中继算新证据。替换建图时应继承当前四态接口，不能用队友三态完整mapping.py直接覆盖。
+
+正式评分：`python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101801 --output local_artifacts/review`。贡献、正式成绩及环境要求见根README。
+
+---
+
+## 旧反应式组件接口（保留参考）
+
+默认入口 `my_drone_eval.py` → `BaselineV1Drone`（完整v11c）。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
 
 | 负责人方向 | 类和文件 | 输入与输出 |
 |---|---|---|
