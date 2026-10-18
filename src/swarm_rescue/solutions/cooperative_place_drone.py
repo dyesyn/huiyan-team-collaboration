@@ -51,11 +51,7 @@ class CooperativePlaceDrone(MyPlaceDrone):
         mark = time.perf_counter()
         angles = self.lidar_rays_angles()
         sites = tuple(event[3] for event in self.radio.bombs.values())
-        self.team.observe(obs, self.grid, self.radio, now, angles)
-        before = self.motion.modes.copy()
-        ordinary = self.motion.command(obs, self.grid, self.radio.positions(now), now, angles, sites)
-        self.ordinary_mode = next((mode for mode, count in self.motion.modes.items() if count > before[mode]), 'sensor_missing')
-        cmd = self.team.command(obs, self.grid, self.radio, self.motion, now, angles, sites, ordinary, self.ordinary_mode)
+        cmd = self._motion_command(obs, now, angles, sites)
         self._record_time('motion', mark)
         mark = time.perf_counter()
         self._try_place_bomb(cmd, obs, now)
@@ -77,6 +73,14 @@ class CooperativePlaceDrone(MyPlaceDrone):
                                       navigation=self.motion.last_navigation, command=cmd.copy()))
         self._record_time('control', start)
         return cmd
+
+    def _motion_command(self, obs, now, angles, sites):
+        """Protected navigation seam; default reactive behavior is unchanged."""
+        self.team.observe(obs, self.grid, self.radio, now, angles)
+        before = self.motion.modes.copy()
+        ordinary = self.motion.command(obs, self.grid, self.radio.positions(now), now, angles, sites)
+        self.ordinary_mode = next((mode for mode, count in self.motion.modes.items() if count > before[mode]), 'sensor_missing')
+        return self.team.command(obs, self.grid, self.radio, self.motion, now, angles, sites, ordinary, self.ordinary_mode)
 
     def _update_mapping(self, obs, now):
         self.grid.update(obs, self.lidar_rays_angles(), now, int(self.identifier),

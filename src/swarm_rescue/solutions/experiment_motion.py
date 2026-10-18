@@ -124,6 +124,10 @@ class Motion:
         self.last_escape = now
         self.escapes += 1
 
+    def _planned_command(self, obs, ranges, angles, now, ahead):
+        """Optional steering seam, reached only after emergency/escape handling."""
+        return None
+
     def command(self, obs, grid, teammates, now, angles, bomb_positions=()):
         if obs.heading is None or obs.velocity is None or obs.position is None or (obs.lidar is None):
             self.modes['sensor_missing'] += 1
@@ -160,7 +164,9 @@ class Motion:
             escape_speed = self.p.escape_speed if clear > self.p.emergency_distance else 0.0
             return self._feedback(obs, self.escape_angle, escape_speed, brake=speed > self.p.emergency_resume_speed)
         stuck = self.positions and now - self.positions[0][0] >= self.p.stuck_window - 3 and (np.linalg.norm(obs.position - self.positions[0][1]) < self.p.stuck_displacement)
-        low_gain = now > self.p.low_gain_window and grid.recent_gain(now, local=True) < self.p.low_gain_fraction * grid.cell_count
+        low_gain = (not getattr(self, '_navigation_task_active', False)
+                    and now > self.p.low_gain_window
+                    and grid.recent_gain(now, local=True) < self.p.low_gain_fraction * grid.cell_count)
         if (stuck or low_gain) and now - self.last_escape > self.p.escape_cooldown and (now >= self.escape_until):
             self._escape(obs, ranges, angles, now, grid, teammates, movement_angle)
         if now < self.escape_until:
@@ -171,6 +177,9 @@ class Motion:
             self.travel_angle = self.escape_angle
             self.escape_until = 0
             self.turn_until = now + self.p.turn_hold_steps
+        planned = self._planned_command(obs, ranges, angles, now, ahead)
+        if planned is not None:
+            return planned
         blocked = desired is not None and desired < self.p.obstacle_distance or (ahead is not None and ahead < self.p.obstacle_distance)
         if blocked and now >= self.turn_until:
             sign = self.choose_direction(grid, obs, movement_angle, teammates)
