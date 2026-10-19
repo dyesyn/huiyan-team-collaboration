@@ -1,5 +1,7 @@
 # Baseline v1组件使用
 
+2026-10-19 新增：[独立雷达层接口与实验候选](RADAR_LAYER.md)。`RadarLayer` 不依赖决策，`HighRecallRadarMapping` 为官方评分向候选，供 `MAP_CLASS` 显式替换（不代表严格像素精度更高）；默认生产入口和四态通信协议不变。
+
 默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV1Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
 
 | 关注点 | 当前有效入口 |
