@@ -117,7 +117,7 @@ def main():
                 for name in ('state','stamp','source','semantic_stamp','log_odds')})
             (episode/'traces.json').write_text(json.dumps([
                 dict(id=int(d.identifier), trajectory=d.trajectory) for d in drones]))
-            (episode/'diagnostics.json').write_text(json.dumps(record, indent=2))
+            (episode/'diagnostics.json').write_text(json.dumps(record, indent=2, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
             self.record = record
             return result
 
