@@ -1,4 +1,4 @@
-"""One official Baseline v1 round, using the public default factory.
+"""One official round using the currently delivered public default factory.
 
 Run in a fresh process per seed. Instrumentation is evaluator-owned and does
 not expose truth to the controller. Raw round products stay in local artifacts.
@@ -47,14 +47,12 @@ def main():
     if args.source:
         package.__path__ = [str(args.source.resolve())]
     from swarm_rescue.solutions import my_drone_eval as entry
-    from swarm_rescue.solutions.baseline_v1 import BaselineV1Drone
-    if entry.PLACE_DRONE_CLASS is not BaselineV1Drone:
-        raise RuntimeError('Public default factory is not Baseline v1')
+    default_class = entry.drone_class_for_mode('place')
     source = args.source.resolve() if args.source else Path(entry.__file__).parent
     hashes = {str(p.relative_to(source)): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in source.rglob('*.py')}
 
-    class Instrumented(BaselineV1Drone):
+    class Instrumented(default_class):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
             self.samples = defaultdict(list)
@@ -92,7 +90,7 @@ def main():
             submitted = [d for d in drones if d._exploration_map_submission is not None]
             selected = submitted[0] if submitted else None
             misc = drones[0]._misc_data
-            record = dict(version='baseline-v1', map=args.map, seed=args.seed,
+            record = dict(version=default_class.__name__, map=args.map, seed=args.seed,
                 competition_mode=True, drones=len(drones), bombs_per_drone=2,
                 step_limit=misc.max_timestep_limit, walltime_limit=misc.max_walltime_limit,
                 steps=result[2], walltime=result[7], walltime_limit_reached=result[8],

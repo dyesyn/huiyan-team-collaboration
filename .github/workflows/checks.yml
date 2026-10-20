@@ -43,4 +43,5 @@ jobs:
           python -B -m swarm_rescue.solutions.team_checks
           python -B -m swarm_rescue.solutions.planner_checks
           python -B -m swarm_rescue.solutions.baseline_contract_checks
+          python -B -m swarm_rescue.solutions.integration_checks
           python -B scripts/check_submission.py

@@ -1,25 +1,29 @@
-# Baseline v1组件使用
+# 统一交付版组件使用
 
-默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV1Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
+默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV2Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
 
 | 关注点 | 当前有效入口 |
 |---|---|
 | 建图 | `probability_mapping.py::ProbabilityMapping` → `FourStateMapping`；exp001倍率1.0 |
-| 导航 | `frontier_planner.py`、`fused_v2_navigation.py`、`fused_v5_navigation.py`、`path_navigation.py` |
+| 导航 | 原Frontier/BFS/Motion＋`wall_review.py`私有反证放行／重检查＋`regional_guidance.py`有界软引导 |
 | Mission及协同 | `mission_manager.py`、`mission_navigation.py`、`mission_handoff.py`、`local_cycle.py` |
 | 地图/意图通信 | `FairMapRadio` → `FourStateRadio`；`placement_intents.py` |
 | 布弹与物理确认 | `opportunity_portfolio.py`、`geometric_placement.py`；`BombDeployment`仍为物理执行器 |
-| 收尾与提交 | `adaptive_submission.py`；绝对Known≥97%、有界延后和实际截止 |
+| 收尾与提交 | `adaptive_submission.py`；绝对Known≥97%、有界延后和实际截止；`submission_output.py`固定A输出 |
 
-四态值为0未知、1自由、2计分墙、3非墙障碍；只有1可导航，只有2进入墙体收益和二值提交。团队地图块保留four-state-v1语义版本，不发送概率和、不将重复中继算新证据。替换建图时应继承当前四态接口，不能用队友三态完整mapping.py直接覆盖。
+四态值为0未知、1自由、2计分墙、3非墙障碍；事实地图只有1可导航，只有2进入布弹墙体收益。B组只在实时LiDAR反证支持下，短时将弱WALL放入私有导航视图；事实地图和通信状态仍由原概率／语义更新逻辑管理，NON_WALL_OBSTACLE始终阻挡导航。最终提交集合单独由WALL经A组6px膨胀、公开边框恢复及非墙排除生成，不反写四态状态。团队地图块保留four-state-v1语义版本，不发送概率和、不将重复中继算新证据。替换建图时应继承当前四态接口，不能用队友三态完整mapping.py直接覆盖。
 
-正式评分：`python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101801 --output local_artifacts/review`。贡献、正式成绩及环境要求见根README。
+正式评分：`.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101801 --output local_artifacts/review`。贡献、正式成绩及环境要求见根README。
+
+区域层只组织探索潜力，块边界不是领地或布弹边界。H1/H2的私有假说不写入地图、不传播为WALL、不进入最终布弹收益或资源等待分支；最终放弹继续按真实已知WALL的全局残差覆盖并集评价。区域加分仅用于前16个、与最佳探索评分差≤48的候选，上限40；无库存时不介入。静态删墙、自适应错误反馈和精细贴墙接近均未集成。
+
+来源：exp001单机log-odds主体参考队友mapping-ray-update提取适配；墙体价值／覆盖去重借鉴mapping-exploration，局部两弹集合评价为项目内适配实现。Frontier、Mission、BFS、Motion、通信、提交和本轮证据复核／区域适配由现有Fused控制栈实现，不使用队友完整POMCP/Pareto控制器。
 
 ---
 
 ## 旧反应式组件接口（保留参考）
 
-默认入口 `my_drone_eval.py` → `BaselineV1Drone`（完整v11c）。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
+当前默认入口 `my_drone_eval.py` → `BaselineV2Drone`；以下只描述历史反应式组件，不能作为当前默认策略说明。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
 
 | 负责人方向 | 类和文件 | 输入与输出 |
 |---|---|---|
@@ -30,9 +34,9 @@
 | 控制规划 | `../experiment_motion.py::Motion`、`../team_behavior.py::TeamBehavior` | 底层速度反馈／避障，加重访、有限合群和条件性同向疏开 |
 | 通信 | `../team_radio.py::TeamRadio`、`../team_evidence.py::WallEvidence` | 分块补传、接收确认与独立观测来源记录 |
 
-建图类继承原 `ExplorationMap`，默认仍使用原三态射线算法。研究射线处理可以在 `RadarMapping` 中重写 `observe()`，研究墙体输出可以重写 `submission()` 或 `build_submission()`。保留粗地图的 `state/stamp/source`、计数、坐标、块编码等契约，现有控制和通信依赖它们；如需改变分辨率或编码，应一起讨论接口。
+历史建图类继承原 `ExplorationMap`，其旧默认使用三态射线算法；正式交付使用上文四态ProbabilityMapping。研究射线处理可以在 `RadarMapping` 中重写 `observe()`，研究墙体输出可以重写 `submission()` 或 `build_submission()`。保留粗地图的 `state/stamp/source`、计数、坐标、块编码等契约，现有控制和通信依赖它们；如需改变分辨率或编码，应一起讨论接口。
 
-布弹策略默认仍使用原安全距离判定。主流程的 `_choose_bomb_site()` 委托给该策略，`_try_place_bomb()` 委托给执行器。不要把“发出指令”当成成功，也不要让策略绕过执行器直接连续写 1。需要布弹绕路时先协调控制接口。
+历史反应式布弹策略使用原安全距离判定；正式交付使用上文有限两弹机会规划。主流程的 `_choose_bomb_site()` 委托给该策略，`_try_place_bomb()` 委托给执行器。不要把“发出指令”当成成功，也不要让策略绕过执行器直接连续写 1。需要布弹绕路时先协调控制接口。
 
 替换整个类时只需在 `CooperativePlaceDrone` 中设置 `MAP_CLASS` 或 `PLACEMENT_CLASS`。原 `MyPlaceDrone` 仍可作为旧基线评测；它的默认地图、布弹和运动行为不变。
 

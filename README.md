@@ -4,11 +4,31 @@
 
 开始工作前先读[AGENTS.md](AGENTS.md)，继续开发前按其中规则保护未提交成果。
 
-当前红方入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV1Drone`（Baseline v1，完整Fused v11c）。蓝方入口保持不变。旧`CooperativePlaceDrone`保留，便于回退。
+当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV2Drone`（基于Fused v11c的统一整合版）。蓝方入口保持不变；`BaselineV1Drone`及历史继承组件保留用于回退。正常运行直接使用当前solutions源码，不依赖历史worktree或实验目录。
 
-## Baseline v1：团队阶段基线
+## Baseline v2：当前统一交付
 
-统一入口为`my_drone_eval.py::drone_class_for_mode("place")`，返回`BaselineV1Drone`。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
+保留原exp001倍率1.0的四态概率建图、Frontier/BFS/Mission/Motion、TeamRadio、局部两弹机会规划及动态提交，新增：
+
+- **A组提交输出**：公开边框恢复＋6px提交集合膨胀，再排除NON_WALL_OBSTACLE；不回写内部地图。
+- **B组顺路复核**：附近弱墙经分离视点的真实LiDAR反证累积；短时私有导航放行，并在证据掩膜变化时触发路径重检查。实时Motion安全优先级保持原样。
+- **区域探索势能**：以爆炸半径组织剩余覆盖潜力，H1密度外推和H2围合仅影响相近探索候选；前16、评分差≤48、加分≤40。假说不写事实地图、不通信为WALL、不进入最终放弹收益或未来库存等待。
+
+静态小墙删除、错误自适应反馈和精细贴墙接近未集成。当前所有地图使用同一策略，不按地图编号切换。依赖在根`req.txt`，不需要离线数据。
+
+五图同条件Competition均分64.93/80，相对原Fused＋A的63.09增加1.84；额外Map01/04新种子分别增加0.18/3.18。七场69/70弹确认，无崩溃、非法动作或墙钟截断。**Map02退分4.17且剩一弹，库存门槛与提交窗口衔接仍待解决；H1/H2独立收益尚未证明。** 蓝方难度pending。详细分项和条件见本版本PR，历史不同种子成绩不直接混为算法增益。
+
+```bash
+.venv/bin/python -B -m swarm_rescue.solutions.integration_checks
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_contract_checks
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101601 --output local_artifacts/baseline_v2_review
+```
+
+源码/工厂入口和提交工具说明见[组件说明](src/swarm_rescue/solutions/components/README.md)。每次新比赛使用新输出目录；原始日志、ZIP、图表和实验报告不随代码提交。
+
+## 历史Baseline v1：团队阶段基线
+
+发布v1时的工厂返回`BaselineV1Drone`；目前默认已经切换为上文v2。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
 
 - 探索与执行：Frontier候选、已知自由空间BFS、目标持续性、低增益局部循环退出；Mission协调探索、有限布弹调整和有界信息交接，Motion保留避障/脱困及物理反馈。
 - 建图与通信：四态概率地图，稀疏合法语义识别非墙障碍；单扫描去重、相关视点限频、语义保护、带时间/来源的LWW合并。通信外层仍为10项`team-v2`，地图编码为`four-state-v1`，本机事件有保底发送机会。概率不跨机直接求和；五机应统一运行本基线，不能与旧三态地图策略直接混编。
@@ -63,8 +83,8 @@
 
 | 课题 | 主要修改入口 |
 |---|---|
-| 雷达探索／感知建图 | `components/mapping.py::RadarMapping`；独立观测证据在 `team_evidence.py` |
-| 布弹策略 | `components/placement.py::AlongRoutePlacement`；`BombDeployment` 负责脉冲触发及库存确认 |
+| 雷达探索／感知建图 | `components/probability_mapping.py::ProbabilityMapping`，保留四态语义 |
+| 布弹策略 | `components/opportunity_portfolio.py`、`fused_v11_place_drone.py`；`BombDeployment`负责物理投放和库存确认 |
 | 控制规划 | `experiment_motion.py::Motion`、`team_behavior.py::TeamBehavior` |
 | 通信与集成（dyesyn） | `team_radio.py`、`cooperative_place_drone.py`、`components/submission.py`、默认入口与共享参数 |
 
