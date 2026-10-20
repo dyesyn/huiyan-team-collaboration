@@ -235,7 +235,13 @@ class RadarMapping:
 
         self._mark_dirty(flat)
 
-        return new
+        return
+    def update(self, measurements, ray_angles, now, identifier, known_bombs=()):
+        self.observe(measurements.position, measurements.heading,
+                     measurements.lidar, ray_angles, measurements.semantic,
+                     now, identifier, known_bombs)
+    def build_submission(self, now, evidence):
+        return self.submission()
 
     def observe(self, position, heading, lidar, angles, semantic, now, source, known_bombs=()):
 
