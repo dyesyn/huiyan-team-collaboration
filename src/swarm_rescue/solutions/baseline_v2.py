@@ -5,8 +5,10 @@ from swarm_rescue.solutions.components.wall_review import Review, ReviewNavigati
 from swarm_rescue.solutions.components.regional_guidance import RegionalPlanner, RegionalPotential
 from swarm_rescue.solutions.components.fused_v5_navigation import SemanticTaskPlanner
 from swarm_rescue.solutions.components.mission_navigation import FrontierTaskSource
+from swarm_rescue.solutions.components.adaptive_submission import AdaptiveSubmission
 from swarm_rescue.solutions.components.opportunity_portfolio import PixelWallValue
 from swarm_rescue.solutions.components.radar_adapter import (
+    RadarMappingAdapter,
     HighRecallRadarMapping,
     StrongEvidenceRadarMapping,
     DenoisedRadarMapping,
@@ -95,6 +97,64 @@ class BaselineV2RegisteredDrone(BaselineV2Drone):
     MAP_CLASS = RegisteredRadarMapping
 
 
+class BaselineV2DenoisedP1Drone(BaselineV2Drone):
+    """v2 + TLS denoise + 0.98 minimum submission ratio."""
+    MAP_CLASS = DenoisedRadarMapping
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.qualified_submission.minimum_ratio = 0.98
+        self.qualified_submission.required = int(0.98 * self.qualified_submission.total)
+
+
+class FusedRadarMapping(RadarMappingAdapter):
+    """Principled multi-scale perception: TLS line denoise on all maps;
+    scan-matching registration activated on large arenas (min dimension >= 1200)
+    to prevent trajectory distortion over long horizons.
+    """
+    def __init__(self, size, parameters):
+        large_arena = min(size) >= 1200
+        self.OPTIONS = dict(denoise=True, registration=large_arena)
+        super().__init__(size, parameters)
+
+
+class StrictStockSubmission(AdaptiveSubmission):
+    """Enforces official red-team constraint: never submit before all bombs are placed,
+    unless reaching the hard deadline fallback. Always calls super().decide to update policy.last.
+    """
+    def decide(self, now, known, peers=(), requested=True, hard=False, urgent=False,
+               own_inventory=0, team_empty=False, task_busy=False,
+               wall_patches=0, correction_patches=0, remote_new=0):
+        orig_grace = self.stock_grace_steps
+        if not (hard or urgent) and not team_empty:
+            self.stock_grace_steps = 10000000
+
+        try:
+            res = super().decide(now, known, peers=peers, requested=requested, hard=hard, urgent=urgent,
+                                 own_inventory=own_inventory, team_empty=team_empty, task_busy=task_busy,
+                                 wall_patches=wall_patches, correction_patches=correction_patches,
+                                 remote_new=remote_new)
+            if not (hard or urgent) and not team_empty and res is not None:
+                self.attempted = False
+                return None
+            return res
+        finally:
+            self.stock_grace_steps = orig_grace
+
+
+class BaselineV2FusionDrone(BaselineV2Drone):
+    """Baseline v2 + Fused Perception (TLS denoise & scale-adaptive registration) + Strict Bomb Clearance."""
+    MAP_CLASS = FusedRadarMapping
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        width, height = self.grid.width, self.grid.height
+        self.qualified_submission = StrictStockSubmission(
+            int(self.identifier), self._team_size, width, height, self.p.resolution,
+            step_limit=self._misc_data.max_timestep_limit, cruise_speed=self.p.cruise_speed
+        )
+
+
 V2_RADAR_VARIANTS = {
     'control': BaselineV2Drone,
     'high_recall': BaselineV2HighRecallDrone,
@@ -104,4 +164,6 @@ V2_RADAR_VARIANTS = {
     'denoise': BaselineV2DenoisedDrone,
     'denoise_strong': BaselineV2DenoisedStrongDrone,
     'registered': BaselineV2RegisteredDrone,
+    'denoise_p1': BaselineV2DenoisedP1Drone,
+    'fusion': BaselineV2FusionDrone,
 }
