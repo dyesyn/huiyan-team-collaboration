@@ -64,12 +64,12 @@ git status --short --branch
 
 ## 代码与接口约束
 
-当前红方默认入口为 `my_drone_eval.py` → `BaselineV1Drone`（完整v11c阶段基线）。`CooperativePlaceDrone`保留为旧反应式组件及回退入口。建图、布弹、控制和通信的分工及契约见组件说明；默认参数在 `team_parameters.py`，继承 `experiment_parameters.py`。
+当前红方默认入口为 `my_drone_eval.py` → `BaselineV2Drone`（本轮统一整合版，基于完整Fused v11c）。当前根工作区已直接同步基线源码，正常运行和打包使用本目录，不再依赖历史worktree的PYTHONPATH覆盖。`CooperativePlaceDrone`等旧类名仅作为基线继承链依赖保留。建图、布弹、控制和通信的分工及契约见组件说明；默认参数在 `team_parameters.py`，继承 `experiment_parameters.py`。
 
 - 仅使用合法测量和实际收到的消息；不得使用真值接口、框架内部真实位置、发送方对象的真实位置，或绕过传感器噪声。
 - 各机独立维护状态，通过框架通信交换信息；不得用跨机全局共享对象、额外网络服务绕过通信范围。
 - 消息使用非空 tuple／dict，准备稳定快照；地图及队友状态保留原观测时间与来源，重复接收不重复增加已知格数。
-- 保留四态地图UNKNOWN/FREE/WALL/NON_WALL_OBSTACLE、粗格增量更新、射线遇障停止、无命中不造墙，以及严格 `(H,W)` 二值提交；NON_WALL_OBSTACLE阻挡导航，但不计入炸墙价值或提交墙体。不能每步广播全分辨率地图。
+- 保留四态地图UNKNOWN/FREE/WALL/NON_WALL_OBSTACLE、粗格增量更新、射线遇障停止、无命中不造墙，以及严格 `(H,W)` 二值提交。当前A输出仅在提交侧恢复公开边框并膨胀6px，再排除NON_WALL_OBSTACLE，不回写事实地图。NON_WALL_OBSTACLE阻挡导航，但不计入炸墙价值或提交墙体；不能每步广播全分辨率地图。
 - 所有动作有限且合法；安全优先级保持“紧急避碰 → 脱困 → 普通避障 → 巡航”。被移除无人机停止用冻结读数建图。
 - 红方保持 `grasper=0`。布弹通过 0→1 脉冲触发，用后续库存减少确认成功；机数和库存从运行时获取。
 - 正常提交由当前局部信息选出的候选机负责；保留步数、墙钟兜底。不能宣称局部候选就是全队信息最多者。
