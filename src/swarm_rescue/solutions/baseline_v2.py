@@ -155,6 +155,17 @@ class BaselineV2FusionDrone(BaselineV2Drone):
         )
 
 
+from swarm_rescue.solutions.components.cooperative_placement import BaselineV2CoopPlacementDrone
+
+
+class BaselineV2CoopRoleDrone(BaselineV2CoopPlacementDrone):
+    """Baseline v2 Fusion + Cooperative Bomb Placement & Role Specialization.
+    Guarantees zero-interference exploration (untouched RegionalPlanner) while
+    deconflicting team bomb targets, shielding perimeters, and prioritizing interior junctions.
+    """
+    pass
+
+
 V2_RADAR_VARIANTS = {
     'control': BaselineV2Drone,
     'high_recall': BaselineV2HighRecallDrone,
@@ -166,4 +177,5 @@ V2_RADAR_VARIANTS = {
     'registered': BaselineV2RegisteredDrone,
     'denoise_p1': BaselineV2DenoisedP1Drone,
     'fusion': BaselineV2FusionDrone,
+    'coop_roles': BaselineV2CoopRoleDrone,
 }
