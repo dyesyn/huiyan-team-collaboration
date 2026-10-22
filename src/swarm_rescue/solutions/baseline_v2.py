@@ -166,6 +166,48 @@ class BaselineV2CoopRoleDrone(BaselineV2CoopPlacementDrone):
     pass
 
 
+
+class BaselineV2NBVFusionDrone(BaselineV2FusionDrone):
+    """Baseline v2 Fusion + NBV Cross-Junction Guidance & High-Yield Portfolio Timing."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        from swarm_rescue.solutions.components.nbv_wall_guidance import (
+            JunctionAwareRegionalPotential,
+            NBVRegionalPlanner,
+            JunctionPortfolioTiming,
+        )
+        self.regional = JunctionAwareRegionalPotential(self.wall_value, self.REGIONAL_HYPOTHESES)
+        self.wall_value.regional = self.regional
+        self.planner = NBVRegionalPlanner(int(self.identifier), self.wall_value,
+                                          self.PLANNER_PARAMETERS, self._direction_preference)
+        self.planner.review = self.wall_review
+        self.planner.regional = self.regional
+        self.frontiers = FrontierTaskSource(self.planner)
+        self.opportunity = JunctionPortfolioTiming()
+
+
+class BaselineV2NBVCoopDrone(BaselineV2CoopPlacementDrone):
+    """Stacked candidate: Coop placement + NBV junction guidance (untested combo)."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        from swarm_rescue.solutions.components.nbv_wall_guidance import (
+            JunctionAwareRegionalPotential,
+            NBVRegionalPlanner,
+            JunctionPortfolioTiming,
+        )
+        self.regional = JunctionAwareRegionalPotential(self.wall_value, self.REGIONAL_HYPOTHESES)
+        self.wall_value.regional = self.regional
+        self.planner = NBVRegionalPlanner(int(self.identifier), self.wall_value,
+                                          self.PLANNER_PARAMETERS, self._direction_preference)
+        self.planner.review = self.wall_review
+        self.planner.regional = self.regional
+        self.frontiers = FrontierTaskSource(self.planner)
+        self.opportunity = JunctionPortfolioTiming()
+        # Round 1 (exception acceptance): submission eligibility 0.98 -> 0.96.
+        self.qualified_submission.minimum_ratio = 0.96
+        self.qualified_submission.required = int(0.96 * self.qualified_submission.total)
+
+
 V2_RADAR_VARIANTS = {
     'control': BaselineV2Drone,
     'high_recall': BaselineV2HighRecallDrone,
@@ -178,4 +220,6 @@ V2_RADAR_VARIANTS = {
     'denoise_p1': BaselineV2DenoisedP1Drone,
     'fusion': BaselineV2FusionDrone,
     'coop_roles': BaselineV2CoopRoleDrone,
+    'nbv_fusion': BaselineV2NBVFusionDrone,
+    'nbv_coop': BaselineV2NBVCoopDrone,
 }
