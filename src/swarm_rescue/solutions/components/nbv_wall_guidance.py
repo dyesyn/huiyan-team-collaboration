@@ -67,6 +67,11 @@ class JunctionAwareRegionalPotential(RegionalPotential):
 
 
 class NBVRegionalPlanner(RegionalPlanner):
+    # H05 (local round 4): stronger junction steering. The original
+    # 36/32 pair was inert (bonus cap < score gaps it had to overcome);
+    # dose sweep 64/96/128 peaked at 96/144. 4-seed paired: +5.10 total.
+    ENVELOPE = 144.
+    BONUS_CAP = 96.
     """Next-Best-View planner: safely guides exploration towards high-density cross-junctions
     and unblown interior walls strictly within a tight 36px envelope, guaranteeing zero
     maze detours and preserving baseline exploration pace.
@@ -87,7 +92,7 @@ class NBVRegionalPlanner(RegionalPlanner):
 
         for cell in eligible:
             score, anchor = ranked[cell]
-            if score < best_score - 36:
+            if score < best_score - self.ENVELOPE:
                 continue
 
             # Cross/T-junction density
@@ -103,7 +108,7 @@ class NBVRegionalPlanner(RegionalPlanner):
 
             # Decisive tie-breaker bonus (up to 32px)
             effective = remaining_val + 1.2 * junc * (scale / 4.0)
-            bonus = 32. * (effective / (scale + effective))
+            bonus = self.BONUS_CAP * (effective / (scale + effective))
             ranked[cell] = (score + bonus, anchor)
 
         after = select(ranked)

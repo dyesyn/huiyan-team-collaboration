@@ -212,6 +212,12 @@ class BaselineV2NBVCoopDrone(BaselineV2CoopPlacementDrone):
 
 
 
+
+
+
+
+
+
 V2_RADAR_VARIANTS = {
     'control': BaselineV2Drone,
     'high_recall': BaselineV2HighRecallDrone,
