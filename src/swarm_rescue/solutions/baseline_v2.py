@@ -194,6 +194,7 @@ class BaselineV2NBVCoopDrone(BaselineV2CoopPlacementDrone):
             JunctionAwareRegionalPotential,
             NBVRegionalPlanner,
             JunctionPortfolioTiming,
+            BigArenaPickTiming,
         )
         self.regional = JunctionAwareRegionalPotential(self.wall_value, self.REGIONAL_HYPOTHESES)
         self.wall_value.regional = self.regional
@@ -202,10 +203,13 @@ class BaselineV2NBVCoopDrone(BaselineV2CoopPlacementDrone):
         self.planner.review = self.wall_review
         self.planner.regional = self.regional
         self.frontiers = FrontierTaskSource(self.planner)
-        self.opportunity = JunctionPortfolioTiming()
+        self.opportunity = BigArenaPickTiming()
         # Round 1 (exception acceptance): submission eligibility 0.98 -> 0.96.
         self.qualified_submission.minimum_ratio = 0.96
         self.qualified_submission.required = int(0.96 * self.qualified_submission.total)
+
+
+
 
 
 V2_RADAR_VARIANTS = {

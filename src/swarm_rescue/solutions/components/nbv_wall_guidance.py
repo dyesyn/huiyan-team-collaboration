@@ -126,3 +126,18 @@ class JunctionPortfolioTiming(PortfolioTiming):
 
         self.last['threshold'] = thresh
         return thresh, reserve
+
+
+class BigArenaPickTiming(JunctionPortfolioTiming):
+    """Round 2 (accepted): 1.3x placement quality on large arenas only.
+
+    Dense-wall arenas (step_limit >= 4000) repay pickier placement with
+    measurably higher wall yield; on the small arena the same pickiness
+    only inflated step counts. Size-based rule, no per-map special-casing.
+    """
+    def threshold(self, now, inventory, remaining_steps, scale, opportunity):
+        thresh, reserve = super().threshold(now, inventory, remaining_steps, scale, opportunity)
+        if not reserve and self.limit and self.limit >= 4000:
+            thresh = thresh * 1.3
+            self.last['threshold'] = thresh
+        return thresh, reserve
