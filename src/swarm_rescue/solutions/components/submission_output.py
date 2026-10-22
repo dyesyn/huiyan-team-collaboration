@@ -16,7 +16,7 @@ import numpy as np
 from swarm_rescue.solutions.components.geometric_placement import boundary_frame
 
 THICK_BAND_NEIGHBOURS = 4
-THICK_BAND_DILATION = 4
+THICK_BAND_DILATION = 3
 
 
 def submission_grid(grid, dilation_radius=6):
