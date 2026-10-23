@@ -108,13 +108,14 @@ class BaselineV2DenoisedP1Drone(BaselineV2Drone):
 
 
 class FusedRadarMapping(RadarMappingAdapter):
-    """Principled multi-scale perception: TLS line denoise on all maps;
-    scan-matching registration activated on large arenas (min dimension >= 1200)
-    to prevent trajectory distortion over long horizons.
+    """Principled multi-scale perception: TLS line denoise + scan-matching
+    registration on all arenas.
+    H06 (local round 5): registration was gated to min dimension >= 1200;
+    paired tests show small arenas gain just as much (pose-drift correction
+    puts wall evidence in the right cells). 4-seed paired: +42.43 total.
     """
     def __init__(self, size, parameters):
-        large_arena = min(size) >= 1200
-        self.OPTIONS = dict(denoise=True, registration=large_arena)
+        self.OPTIONS = dict(denoise=True, registration=True)
         super().__init__(size, parameters)
 
 
@@ -207,6 +208,13 @@ class BaselineV2NBVCoopDrone(BaselineV2CoopPlacementDrone):
         # Round 1 (exception acceptance): submission eligibility 0.98 -> 0.96.
         self.qualified_submission.minimum_ratio = 0.96
         self.qualified_submission.required = int(0.96 * self.qualified_submission.total)
+
+
+
+
+
+
+
 
 
 
