@@ -14,6 +14,8 @@ from swarm_rescue.solutions.components.wall_review import ReviewNavigation
 
 
 class RegionalPotential:
+    CADENCE = 12  # H07 (local round 7): 24 -> 12; dose 24/12/6 = 335.33/337.51/336.22
+
     def __init__(self, field, hypotheses=True):
         self.field, self.hypotheses = field, hypotheses
         self.last = -10000
@@ -22,7 +24,7 @@ class RegionalPotential:
         self.events = deque(maxlen=48)
 
     def refresh(self, grid, obs, events, now):
-        if now-self.last < 24 or self.field.remaining is None:
+        if now-self.last < self.CADENCE or self.field.remaining is None:
             return
         self.last = now
         res, radius = grid.p.resolution, self.field.radius
