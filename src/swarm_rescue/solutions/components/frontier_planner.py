@@ -289,11 +289,11 @@ class FrontierPlanner:
                 direction = math.atan2(delta[1], delta[0])
                 score = -travel + 24 * math.log1p(min(100, len(cells)))
                 if heading is not None:
-                    score += 45 * math.cos(direction - heading)
+                    score += getattr(self, 'heading_weight', 45) * math.cos(direction - heading)
                 for peer in peers:
                     peer_distance = float(np.linalg.norm(np.asarray(peer) - world))
                     if peer_distance < min(180., distance):
-                        score -= .6 * (min(180., distance) - peer_distance)
+                        score -= getattr(self, 'peer_separation_weight', .6) * (min(180., distance) - peer_distance)
                 if self.preference is not None:
                     value = float(self.preference(tuple(position), world, heading))
                     if math.isfinite(value):

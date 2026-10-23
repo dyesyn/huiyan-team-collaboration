@@ -33,10 +33,10 @@ class FusedV2Planner(OpportunityFrontierPlanner):
             patch = self.snapshot.state[max(0,r-radius):r+radius+1,max(0,c-radius):c+radius+1]
             # This is an unknown-space estimate, not a sensor visibility claim.
             unknown = np.count_nonzero(patch == 0)
-            novelty = 85*min(1., unknown/400.)
+            novelty = getattr(self, 'novelty_weight', 85)*min(1., unknown/400.)
             point = np.asarray(self.snapshot.world(cell))
-            revisit = 0. if not len(old) else 70*max(0., 1-float(np.linalg.norm(old-point,axis=1).min())/80.)
-            crowd = sum(38*max(0.,1-float(np.linalg.norm(point-np.asarray(p)))/160.) for p in self.peers)
+            revisit = 0. if not len(old) else getattr(self, 'revisit_weight', 70)*max(0., 1-float(np.linalg.norm(old-point,axis=1).min())/80.)
+            crowd = sum(getattr(self, 'crowding_weight', 38)*max(0.,1-float(np.linalg.norm(point-np.asarray(p)))/160.) for p in self.peers)
             placement = 0.
             if self.inventory > 0 and self.field.snapshot is not None:
                 path = reconstruct_path(search, cell)
