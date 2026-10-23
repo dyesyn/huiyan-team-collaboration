@@ -23,6 +23,11 @@ class ProbabilityMapping(FourStateMapping):
     # a meaningful turn permits another sample, always at most once per step.
     REPEAT_STEPS = 12
     VIEW_ANGLE = 0.15
+    # Injectable inverse-sensor model; defaults preserve Baseline v1 exactly.
+    WALL_EVIDENCE = WALL_EVIDENCE
+    FREE_EVIDENCE = FREE_EVIDENCE
+    WALL_THRESHOLD = WALL_THRESHOLD
+    FREE_THRESHOLD = FREE_THRESHOLD
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -90,15 +95,15 @@ class ProbabilityMapping(FourStateMapping):
             return 0
         old = self.state.ravel()[flat].copy()
         before = self.log_odds.ravel()[flat].copy()
-        odds = np.clip(before + np.where(raw == WALL, WALL_EVIDENCE, FREE_EVIDENCE), LOG_ODDS_MIN, LOG_ODDS_MAX)
+        odds = np.clip(before + np.where(raw == WALL, self.WALL_EVIDENCE, self.FREE_EVIDENCE), LOG_ODDS_MIN, LOG_ODDS_MAX)
         self.log_odds.ravel()[flat] = odds
         self.evidence_step.ravel()[flat] = now
         self.evidence_x.ravel()[flat] = x
         self.evidence_y.ravel()[flat] = y
         self.evidence_heading.ravel()[flat] = heading
         self.probability_counts['accepted_samples'] += len(flat)
-        confirmed = (odds >= WALL_THRESHOLD) | (odds <= FREE_THRESHOLD)
-        predicted = np.where(odds >= WALL_THRESHOLD, WALL, FREE).astype(np.uint8)
+        confirmed = (odds >= self.WALL_THRESHOLD) | (odds <= self.FREE_THRESHOLD)
+        predicted = np.where(odds >= self.WALL_THRESHOLD, WALL, FREE).astype(np.uint8)
         commit = flat[confirmed]
         gained = super()._apply(commit, predicted[confirmed],
             np.full(len(commit), now, np.int32), np.full(len(commit), source, np.int16), now, local=True)
@@ -125,7 +130,7 @@ class ProbabilityMapping(FourStateMapping):
     def probability_diagnostics(self):
         return dict(counts=dict(self.probability_counts), repeat_steps=self.REPEAT_STEPS,
             viewpoint_distance=self.p.resolution, viewpoint_angle=self.VIEW_ANGLE,
-            odds_bounds=[LOG_ODDS_MIN,LOG_ODDS_MAX], evidence=[FREE_EVIDENCE,WALL_EVIDENCE],
-            thresholds=[FREE_THRESHOLD,WALL_THRESHOLD],
+            odds_bounds=[LOG_ODDS_MIN,LOG_ODDS_MAX], evidence=[self.FREE_EVIDENCE,self.WALL_EVIDENCE],
+            thresholds=[self.FREE_THRESHOLD,self.WALL_THRESHOLD],
             traces=[dict(cell=list(divmod(cell,self.cols)),events=list(events))
                     for cell,events in self.evidence_traces.items()])

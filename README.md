@@ -4,9 +4,19 @@
 
 开始工作前先读[AGENTS.md](AGENTS.md)，继续开发前按其中规则保护未提交成果。
 
-当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV2Drone`（基于Fused v11c的统一整合版）。蓝方入口保持不变；`BaselineV1Drone`及历史继承组件保留用于回退。正常运行直接使用当前solutions源码，不依赖历史worktree或实验目录。
+当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV3Drone`，采用已实跑S2_01参数D=5.656854、R=0.176777。蓝方入口保持不变，历史`BaselineV1Drone`和`BaselineV2Drone`保留。直接从当前仓库`src/`运行，不依赖本地实验目录或额外源码覆盖。
 
-## Baseline v2：当前统一交付
+## Baseline v3：F1、贴墙布弹与S1时序
+
+本版在原控制架构内整合三个部分，五张地图共用同一配置：
+
+- **F1动态滤波建图**：使用已执行命令、GPS、罗盘与合法LiDAR测量进行位姿估计，保留96步平滑窗口；原四态事实地图、NON_WALL_OBSTACLE语义、来源证据和A组提交输出继续生效。
+- **贴近墙体布弹**：复用CoopRole和ContactBudget，在合法测量及已确认墙面支持下执行有界贴墙任务；放弹仍为0→1脉冲，使用后续库存减少确认。普通探索沿用原Frontier、MissionManager、BFS和Motion。
+- **S1提交与时间策略**：比较新增地图、具体布弹及可交付信息收益与官方时间成本，保留步数/墙钟截止兜底。信息交接使用已确认会合、实际tile融合和来源回执；不设新的Known硬门槛。
+
+参数映射在`release_parameters.py`，只调整现有Frontier排序与交付调度权重。没有RouteRanker或unknown_regions区域任务层。接口与分工见[组件说明](src/swarm_rescue/solutions/components/README.md)。本版正式验证采用Map01～Map05、seed2026101601和2026101602、五机各2弹；单次与双次均值明细写入对应PR，原始结果保留在本地。
+
+## 历史Baseline v2：统一整合版
 
 保留原exp001倍率1.0的四态概率建图、Frontier/BFS/Mission/Motion、TeamRadio、局部两弹机会规划及动态提交，新增：
 
@@ -28,7 +38,7 @@
 
 ## 历史Baseline v1：团队阶段基线
 
-发布v1时的工厂返回`BaselineV1Drone`；目前默认已经切换为上文v2。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
+发布v1时的工厂返回`BaselineV1Drone`；目前默认已切换为上文v3，v2能力见上一节。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
 
 - 探索与执行：Frontier候选、已知自由空间BFS、目标持续性、低增益局部循环退出；Mission协调探索、有限布弹调整和有界信息交接，Motion保留避障/脱困及物理反馈。
 - 建图与通信：四态概率地图，稀疏合法语义识别非墙障碍；单扫描去重、相关视点限频、语义保护、带时间/来源的LWW合并。通信外层仍为10项`team-v2`，地图编码为`four-state-v1`，本机事件有保底发送机会。概率不跨机直接求和；五机应统一运行本基线，不能与旧三态地图策略直接混编。
@@ -83,8 +93,8 @@
 
 | 课题 | 主要修改入口 |
 |---|---|
-| 雷达探索／感知建图 | `components/probability_mapping.py::ProbabilityMapping`，保留四态语义 |
-| 布弹策略 | `components/opportunity_portfolio.py`、`fused_v11_place_drone.py`；`BombDeployment`负责物理投放和库存确认 |
+| 雷达探索／感知建图 | `components/command_pose.py`、`command_pose_adapter.py`；原四态与概率证据保持 |
+| 布弹策略 | `wall_contact_drone.py`、`contact_budget_drone.py`；原脉冲与库存确认 |
 | 控制规划 | `experiment_motion.py::Motion`、`team_behavior.py::TeamBehavior` |
 | 通信与集成（dyesyn） | `team_radio.py`、`cooperative_place_drone.py`、`components/submission.py`、默认入口与共享参数 |
 

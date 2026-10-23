@@ -45,7 +45,7 @@ class CycleAwarePlanner(FusedV2Planner):
         previous=max(ranked,key=lambda c:(ranked[c][0],-c[0],-c[1]))
         for cell,(score,anchor) in ranked.items():
             point=np.asarray(self.snapshot.world(cell))
-            penalty=max(120*max(0.,1-float(np.linalg.norm(point-np.asarray(p)))/96.) for _,p in self.cycle_zones)
+            penalty=max(getattr(self, 'cycle_penalty_weight', 120)*max(0.,1-float(np.linalg.norm(point-np.asarray(p)))/96.) for _,p in self.cycle_zones)
             ranked[cell]=(score-penalty,anchor)
         selected=max(ranked,key=lambda c:(ranked[c][0],-c[0],-c[1]))
         self.counts['cycle_goal_changes']+=int(previous!=selected)

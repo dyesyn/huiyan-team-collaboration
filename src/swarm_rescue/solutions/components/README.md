@@ -1,21 +1,23 @@
 # 统一交付版组件使用
 
-默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV2Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
+默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV3Drone`，从已实跑S2_01候选接入F1、ContactBudget、真实来源交付及S1。历史`BaselineV2Drone`保留。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
 
 | 关注点 | 当前有效入口 |
 |---|---|
-| 建图 | `probability_mapping.py::ProbabilityMapping` → `FourStateMapping`；exp001倍率1.0 |
+| 建图 | `command_pose.py`＋`command_pose_adapter.py`：F1位姿估计/96步平滑；原ProbabilityMapping、四态及来源支持 |
 | 导航 | 原Frontier/BFS/Motion＋`wall_review.py`私有反证放行／重检查＋`regional_guidance.py`有界软引导 |
 | Mission及协同 | `mission_manager.py`、`mission_navigation.py`、`mission_handoff.py`、`local_cycle.py` |
-| 地图/意图通信 | `FairMapRadio` → `FourStateRadio`；`placement_intents.py` |
-| 布弹与物理确认 | `opportunity_portfolio.py`、`geometric_placement.py`；`BombDeployment`仍为物理执行器 |
-| 收尾与提交 | `adaptive_submission.py`；绝对Known≥97%、有界延后和实际截止；`submission_output.py`固定A输出 |
+| 地图/意图通信 | 原FairMapRadio/FourStateRadio；`source_group_radio.py`、`delivery_repair.py`真实tile融合及来源回执 |
+| 布弹与物理确认 | `wall_contact_drone.py`、`contact_budget_drone.py`有界贴墙任务；原墙体收益、脉冲与库存确认 |
+| 收尾与提交 | `marginal_finish.py`、`s1_autoreturn_drone.py`：S1收益/时间决策和实际截止兜底；原固定A输出 |
 
 四态值为0未知、1自由、2计分墙、3非墙障碍；事实地图只有1可导航，只有2进入布弹墙体收益。B组只在实时LiDAR反证支持下，短时将弱WALL放入私有导航视图；事实地图和通信状态仍由原概率／语义更新逻辑管理，NON_WALL_OBSTACLE始终阻挡导航。最终提交集合单独由WALL经A组6px膨胀、公开边框恢复及非墙排除生成，不反写四态状态。团队地图块保留four-state-v1语义版本，不发送概率和、不将重复中继算新证据。替换建图时应继承当前四态接口，不能用队友三态完整mapping.py直接覆盖。
 
+固定D/R映射见`../release_parameters.py`；该配置只影响已有排序和交付调度，不修改建图证据、Radio格式、BFS/Motion、ContactBudget几何或S1公式。
+
 正式评分：`.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026101801 --output local_artifacts/review`。贡献、正式成绩及环境要求见根README。
 
-区域层只组织探索潜力，块边界不是领地或布弹边界。H1/H2的私有假说不写入地图、不传播为WALL、不进入最终布弹收益或资源等待分支；最终放弹继续按真实已知WALL的全局残差覆盖并集评价。区域加分仅用于前16个、与最佳探索评分差≤48的候选，上限40；无库存时不介入。静态删墙、自适应错误反馈和精细贴墙接近均未集成。
+区域层只组织探索潜力，块边界不是领地或布弹边界。H1/H2的私有假说不写入地图、不传播为WALL、不进入最终布弹收益或资源等待分支；最终放弹继续按真实已知WALL的全局残差覆盖并集评价。区域加分仅用于前16个、与最佳探索评分差≤48的候选，上限40；无库存时不介入。静态删墙、自适应错误反馈未集成；本版贴墙接近仅由ContactBudget原有有界任务执行。
 
 来源：exp001单机log-odds主体参考队友mapping-ray-update提取适配；墙体价值／覆盖去重借鉴mapping-exploration，局部两弹集合评价为项目内适配实现。Frontier、Mission、BFS、Motion、通信、提交和本轮证据复核／区域适配由现有Fused控制栈实现，不使用队友完整POMCP/Pareto控制器。
 
@@ -23,7 +25,7 @@
 
 ## 旧反应式组件接口（保留参考）
 
-当前默认入口 `my_drone_eval.py` → `BaselineV2Drone`；以下只描述历史反应式组件，不能作为当前默认策略说明。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
+当前默认入口 `my_drone_eval.py` → `BaselineV3Drone`；以下只描述历史反应式组件，不能作为当前默认策略说明。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
 
 | 负责人方向 | 类和文件 | 输入与输出 |
 |---|---|---|

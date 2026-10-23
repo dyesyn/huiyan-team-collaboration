@@ -64,7 +64,7 @@ git status --short --branch
 
 ## 代码与接口约束
 
-当前红方默认入口为 `my_drone_eval.py` → `BaselineV2Drone`（本轮统一整合版，基于完整Fused v11c）。当前根工作区已直接同步基线源码，正常运行和打包使用本目录，不再依赖历史worktree的PYTHONPATH覆盖。`CooperativePlaceDrone`等旧类名仅作为基线继承链依赖保留。建图、布弹、控制和通信的分工及契约见组件说明；默认参数在 `team_parameters.py`，继承 `experiment_parameters.py`。
+当前红方默认入口为 `my_drone_eval.py` → `BaselineV3Drone`（F1动态滤波96步平滑、CoopRole＋ContactBudget贴墙布弹、来源交付及S1动态提交，采用S2_01参数）。当前支线从本目录`src/`运行，不依赖本地实验候选或历史worktree覆盖。`BaselineV2Drone`、`CooperativePlaceDrone`等历史类保留为兼容依赖。组件契约见组件说明；原共享参数仍在`team_parameters.py`，本版D=5.656854、R=0.176777的排序/调度映射在`release_parameters.py`。
 
 - 仅使用合法测量和实际收到的消息；不得使用真值接口、框架内部真实位置、发送方对象的真实位置，或绕过传感器噪声。
 - 各机独立维护状态，通过框架通信交换信息；不得用跨机全局共享对象、额外网络服务绕过通信范围。
