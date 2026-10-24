@@ -86,7 +86,7 @@ def weighted_pair(candidates,weights,inventory):
                 if first['cost']+math.dist(first['target'],other['target'])>224:continue
                 score=increment-.8*math.dist(first['target'],other['target'])
                 if second is None or score>extra:second,extra=other,score
-        utility=first['value']+.85*max(0.,extra)-1.5*first['cost']-3*first['detour']
+        utility=first['value']+.85*max(0.,extra)-3.0*first['cost']-3*first['detour']
         if best is None or utility>best['utility']:
             best=dict(first=first,second=second,union=first['value']+(0. if second is None else float(weights[second['mask']&~first['mask']].sum())),utility=utility)
     return best

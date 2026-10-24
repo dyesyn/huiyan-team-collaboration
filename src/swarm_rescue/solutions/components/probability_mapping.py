@@ -13,7 +13,7 @@ from swarm_rescue.solutions.components.four_state_mapping import (
 )
 
 LOG_ODDS_MIN, LOG_ODDS_MAX = -4.0, 4.0
-WALL_EVIDENCE, FREE_EVIDENCE = 0.90, -0.35
+WALL_EVIDENCE, FREE_EVIDENCE = 1.15, -0.35
 WALL_THRESHOLD, FREE_THRESHOLD = 1.25, -0.80
 
 
