@@ -4,9 +4,29 @@
 
 开始工作前先读[AGENTS.md](AGENTS.md)，继续开发前按其中规则保护未提交成果。
 
-当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV3Drone`，采用已实跑S2_01参数D=5.656854、R=0.176777。蓝方入口保持不变，历史`BaselineV1Drone`和`BaselineV2Drone`保留。直接从当前仓库`src/`运行，不依赖本地实验目录或额外源码覆盖。
+当前功能分支红方入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `ControlExplorationADrone`。它按实际五图运行的顺序组合`BaselineV3Drone`、MPC R2、第二轮探索协同和布弹预算适配，固定质量倍率0.90、前期后续弹倍率1.15。蓝方入口不变，历史v1/v2/v3及旧控制器保留。直接从当前仓库`src/`运行，不依赖本地实验源码覆盖；是否合入正式主线由PR审阅决定。
 
-## Baseline v3：F1、贴墙布弹与S1时序
+## 本轮：预测控制、开局分兵与任务执行适配
+
+- **运动控制**：轻量Shooting MPC，36条候选序列、10步预测，只执行首步；使用当前F1前向状态而非96步滞后历史。沿可执行路径评价进展，以实际路径收益判断恢复。局部接触是官方动力学的有界近似，不宣称精确复现Pymunk多点碰撞。
+- **开局与动态探索协同**：依据出生点相对公开边界的潜在空间和可见入口成本计算人数分配，经真实通信同步。地图展开后依原Frontier/BFS通路与观测重叠估计临时工作簇的新增人力收益，不硬过滤区域。保留首个实际探索任务的开局约定；推进中的路径不因周期刷新反复重置；任务重叠时，确认有可达替代且切换成本可接受才让步。
+- **布弹与接口**：保留ContactBudget原墙体收益、意图去重和脉冲/库存确认，在贴墙释放前恢复原PortfolioTiming经济门槛。质量倍率在选点硬下限和最终经济门槛同步使用。0.90/1.15是本轮已测参数，非全局最优或稳定性保证。失效Frontier路径及时回报Mission，MPC失败与真实贴墙停靠继续经原接口处理。
+
+继承底座的F1建图、原Frontier候选/BFS、事实融合、ContactBudget收益模型与S1提交公式保持不变。本轮五图使用同一版本、seed2026102503、Competition五机各2弹，每图一次；成绩写入本轮PR，原始日志和回放保留本地。Map01剩余1弹，不能宣称所有地图均十弹完成。
+
+```bash
+.venv/bin/python -B -m swarm_rescue.solutions.component_checks
+.venv/bin/python -B -m swarm_rescue.solutions.team_checks
+.venv/bin/python -B -m swarm_rescue.solutions.planner_checks
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_contract_checks
+.venv/bin/python -B -m swarm_rescue.solutions.integration_checks
+.venv/bin/python -B scripts/check_submission.py
+# 正式物理评测需图形环境；使用新的本地输出目录。
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026102503 --output local_artifacts/control_exploration_a_review
+```
+
+
+## 继承底座Baseline v3：F1、贴墙布弹与S1时序
 
 本版在原控制架构内整合三个部分，五张地图共用同一配置：
 
@@ -38,7 +58,7 @@
 
 ## 历史Baseline v1：团队阶段基线
 
-发布v1时的工厂返回`BaselineV1Drone`；目前默认已切换为上文v3，v2能力见上一节。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
+发布v1时的工厂返回`BaselineV1Drone`；当前功能分支默认采用上文ControlExplorationADrone，v3作为继承底座，v2能力见上一节。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
 
 - 探索与执行：Frontier候选、已知自由空间BFS、目标持续性、低增益局部循环退出；Mission协调探索、有限布弹调整和有界信息交接，Motion保留避障/脱困及物理反馈。
 - 建图与通信：四态概率地图，稀疏合法语义识别非墙障碍；单扫描去重、相关视点限频、语义保护、带时间/来源的LWW合并。通信外层仍为10项`team-v2`，地图编码为`four-state-v1`，本机事件有保底发送机会。概率不跨机直接求和；五机应统一运行本基线，不能与旧三态地图策略直接混编。

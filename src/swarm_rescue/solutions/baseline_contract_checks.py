@@ -10,7 +10,7 @@ class ReleaseWiring(unittest.TestCase):
         tree=ast.parse((root/'my_drone_eval.py').read_text())
         value=next(n.value for n in tree.body if isinstance(n,ast.Assign)
                    and any(isinstance(t,ast.Name) and t.id=='PLACE_DRONE_CLASS' for t in n.targets))
-        self.assertIsInstance(value,ast.Name);self.assertEqual(value.id,'BaselineV3Drone')
+        self.assertIsInstance(value,ast.Name);self.assertEqual(value.id,'ControlExplorationADrone')
         self.assertTrue(any(isinstance(n,ast.ImportFrom) and n.module.endswith('my_drone_rescue_example') for n in tree.body))
         baseline=ast.parse((root/'baseline_v1.py').read_text())
         cls=next(n for n in baseline.body if isinstance(n,ast.ClassDef))

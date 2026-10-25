@@ -122,7 +122,7 @@ class WallContactDrone(DirectApproachDrone):
             candidates.append(dict(target=tuple(target),surface=tuple(surface),cost=distance,
                 gain=gain,utility=gain['remaining']-1.5*distance))
         self.direct_counts['surface_candidates']+=len(candidates)
-        eligible=[q for q in candidates if q['gain']['remaining']>=max(threshold,1.1*self.wall_value.scale)]
+        eligible=[q for q in candidates if q['gain']['remaining']>=max(threshold,0.90*self.wall_value.scale)]
         if not eligible:return ()
         best=max(eligible,key=lambda q:q['utility'])
         self.local_sequence+=1;self.local_attempts+=1
