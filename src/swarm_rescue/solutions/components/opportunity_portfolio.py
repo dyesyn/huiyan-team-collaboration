@@ -159,9 +159,9 @@ class PortfolioTiming(OpportunityTiming):
     def threshold(self,now,inventory,remaining_steps,scale,opportunity):
         _,reserve=super().threshold(now,inventory,remaining_steps,scale,opportunity)
         historical=self.last['historical']
-        quality=max(1.10*scale,.90*historical)
+        quality=max(0.90*scale,.90*historical)
         if self.initial_inventory and inventory<self.initial_inventory and self.limit and now<.30*self.limit:
-            quality=max(quality,1.35*scale)
+            quality=max(quality,1.15*scale)
         patience=float(np.clip((remaining_steps/max(1,inventory)-45)/220.,0.,1.))
         threshold=max(64.,.12*scale,min(2.*scale,quality)*patience)
         self.last['threshold']=threshold

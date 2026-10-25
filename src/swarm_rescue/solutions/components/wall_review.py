@@ -58,7 +58,7 @@ class Review:
             elif rec['score']<=-2:
                 self.waivers[cell]=(now+PARAMETERS['waiver_steps'],tuple(obs.position))
                 self.counts['waivers_issued']+=1
-            self.events.append(dict(step=now,event='review',cell=cell,position=obs.position.copy(),distance=distance,
+            self.events.append(dict(step=now,event='review',cell=cell,position=tuple(map(float, obs.position)),distance=distance,
                 evidence='support' if support else 'clear',score=rec['score'],old_state=before,new_state=int(g.state[cell]),old_odds=old_odds,new_odds=float(g.log_odds[cell])))
             self.counts['direct_wall_corrections']+=int(before==2 and g.state[cell]==1)
         self.waivers={cell:item for cell,item in self.waivers.items() if now<item[0] and g.state[cell]!=3 and math.dist(obs.position,item[1])<96}
