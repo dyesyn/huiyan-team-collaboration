@@ -122,7 +122,28 @@ class ProbabilityMapping(FourStateMapping):
                     state=int(after[index]),position=[float(x),float(y)]))
         return gained
 
+
+    def packet(self):
+        """
+        动态通信降频：重写父类的打包逻辑。
+        过滤掉那些已经完全探明且没有新增墙壁的废弃瓦片，节省带宽和计算时间。
+        """
+        raw_tiles = super().packet()
+        filtered_tiles = []
+        for tile_data in raw_tiles:
+            tile_id = tile_data[0]
+            tile_slice = self._slice(tile_id)
+            tile_state = self.state[tile_slice]
+            
+            has_unknown = np.any(tile_state == UNKNOWN)
+            has_wall = np.any(tile_state == WALL)
+            
+            if has_unknown or has_wall:
+                filtered_tiles.append(tile_data)
+        return tuple(filtered_tiles)
+
     def probability_diagnostics(self):
+
         return dict(counts=dict(self.probability_counts), repeat_steps=self.REPEAT_STEPS,
             viewpoint_distance=self.p.resolution, viewpoint_angle=self.VIEW_ANGLE,
             odds_bounds=[LOG_ODDS_MIN,LOG_ODDS_MAX], evidence=[FREE_EVIDENCE,WALL_EVIDENCE],
