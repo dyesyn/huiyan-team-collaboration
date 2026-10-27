@@ -19,6 +19,7 @@ class RegionalPotential:
     def __init__(self, field, hypotheses=True):
         self.field, self.hypotheses = field, hypotheses
         self.last = -10000
+        self.last_unknown = None
         self.regions = []
         self.counts = Counter()
         self.events = deque(maxlen=48)
@@ -27,6 +28,7 @@ class RegionalPotential:
         if now-self.last < self.CADENCE or self.field.remaining is None:
             return
         self.last = now
+        self.last_unknown = float((grid.state == 0).mean())
         res, radius = grid.p.resolution, self.field.radius
         rr = max(2, round(radius/res))
         self.block = max(2, round(1.5*radius/res))
@@ -91,6 +93,11 @@ class RegionalPotential:
 
 
 class RegionalPlanner(ReviewNavigation, SemanticCyclePlanner):
+    # Comparability envelope / boost cap for the regional re-rank. The
+    # defaults are the long-standing values; wide variants override them.
+    REG_ENVELOPE = 48.
+    REG_BOOST = 40.
+
     def _rank_candidates(self, candidates, search, position, heading, now):
         ranked = super()._rank_candidates(candidates, search, position, heading, now)
         model = self.regional
@@ -105,10 +112,10 @@ class RegionalPlanner(ReviewNavigation, SemanticCyclePlanner):
         eligible = sorted(ranked, key=lambda c: (-ranked[c][0], c))[:16]
         for cell in eligible:
             score, anchor = ranked[cell]
-            if score < best_score-48:
+            if score < best_score-self.REG_ENVELOPE:
                 continue
             value = model.value(cell)
-            ranked[cell] = (score+40.*value/(self.field.scale+value), anchor)
+            ranked[cell] = (score+self.REG_BOOST*value/(self.field.scale+value), anchor)
         after = select(ranked)
         model.counts['rankings'] += 1
         model.counts['changed_goal'] += int(before != after)

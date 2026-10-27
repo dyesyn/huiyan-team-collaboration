@@ -117,6 +117,40 @@ class NBVRegionalPlanner(RegionalPlanner):
         return ranked
 
 
+class WideRegionalPlanner(NBVRegionalPlanner):
+    """Campaign-2 round 1 probe: let regional-scale value compete across the
+    whole arena. On Map07 the champion's two stacked comparability gates
+    (regional 48/+40, NBV 144/+96) structurally bar cross-map frontier
+    promotion: a far sector's frontier can never come within the envelope of
+    the best local scrap, so an entire compartment can stay unvisited until
+    the 162 s wall-clock deadline orders submission. Defaults unchanged;
+    only this opt-in subclass widens both gates."""
+    REG_ENVELOPE = 240.
+    REG_BOOST = 100.
+    ENVELOPE = 288.
+    BONUS_CAP = 144.
+
+
+class AdaptiveWidePlanner(NBVRegionalPlanner):
+    """Campaign-2 round 2: coverage-scaled comparability gates.
+
+    Round 1 (nbv_wide, static wide gates) cured sector starvation (Map07
+    union unknown 0.316 -> 0.077) but the cross-map promotions kept firing
+    late, burning steps on transits: time score and wall yield collapsed on
+    episodes the champion already finished efficiently (Map07 s02 -15.18,
+    Map05 s02 -7.56 at 5845 steps). So the gates now scale with the team's
+    remaining unknown fraction: fully wide while >=30% of the arena is
+    unknown, ramping linearly to the champion's gates at <=5%."""
+    def _rank_candidates(self, candidates, search, position, heading, now):
+        u = getattr(self.regional, 'last_unknown', None)
+        f = 1.0 if u is None else min(1., max(0., (u-.05)/.25))
+        self.REG_ENVELOPE = 48. + (240.-48.)*f
+        self.REG_BOOST = 40. + (100.-40.)*f
+        self.ENVELOPE = 144. + (288.-144.)*f
+        self.BONUS_CAP = 96. + (144.-96.)*f
+        return super()._rank_candidates(candidates, search, position, heading, now)
+
+
 class JunctionPortfolioTiming(PortfolioTiming):
     """Enforces high yield on bomb placement: prevents dropping bombs on low-value
     outer border walls early in the round while maintaining full stock clearance fallback.
