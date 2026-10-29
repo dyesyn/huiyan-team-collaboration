@@ -28,7 +28,7 @@ class TeamParameters(Parameters):
     cooperation_duration: int = 160
     cooperation_cooldown: int = 120
     cooperation_gap: float = 180.
-    wall_detect_range: float = 170.
+    wall_detect_range: float = 250.
     wall_standoff: float = 80.
     wall_review_standoff: float = 105.
     wall_follow_gap: float = 110.
@@ -36,8 +36,8 @@ class TeamParameters(Parameters):
     witness_radius: int = 2
     witness_packet_blocks: int = 6
     isolated_wall_max_cells: int = 2
-    min_exploration_fraction: float = .5
-    stagnant_finish_fraction: float = .65
+    min_exploration_fraction: float = .8
+    stagnant_finish_fraction: float = .85
 
 
 DEFAULTS = TeamParameters()
