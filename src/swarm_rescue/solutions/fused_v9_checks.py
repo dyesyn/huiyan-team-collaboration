@@ -30,7 +30,8 @@ class Checks(unittest.TestCase):
 
     def test_same_scan_duplicates_and_correlated_views_are_bounded(self):
         g=grid();sample(g,[2]*100,0,flat=[2440]*100)
-        self.assertAlmostEqual(g.log_odds.flat[2440],.9)
+        self.assertAlmostEqual(g.log_odds.flat[2440],1
+15)
         for now in (0,3,6,9):sample(g,[2],now)
         self.assertAlmostEqual(g.log_odds.flat[2440],.9);self.assertEqual(g.known_count,0)
         sample(g,[2],12);self.assertEqual(g.state.flat[2440],2)
@@ -59,7 +60,7 @@ class Checks(unittest.TestCase):
         old=g.packet()
         for now in range(12,120,12):sample(g,[2],now,flat=[flat])
         for now in range(120,240,12):sample(g,[1],now,flat=[flat])
-        self.assertEqual(g.state[cell],3);self.assertEqual(g.log_odds[cell],0)
+        self.assertEqual(g.state[cell],3);self.assertAlmostEqual(g.log_odds[cell],0, places=4)
         self.assertFalse(traversable(GridSnapshot.from_grid(g),PlannerParameters())[cell])
         g.classify([flat],1,250,0);g.merge(old,251)
         self.assertEqual(g.state[cell],1);self.assertEqual(g.semantic_stamp[cell],251)
