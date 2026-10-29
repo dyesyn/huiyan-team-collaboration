@@ -31,7 +31,6 @@ class Checks(unittest.TestCase):
     def test_same_scan_duplicates_and_correlated_views_are_bounded(self):
         g=grid();sample(g,[2]*100,0,flat=[2440]*100)
         self.assertAlmostEqual(g.log_odds.flat[2440], 1.15)
-15)
         for now in (0,3,6,9):sample(g,[2],now)
         self.assertAlmostEqual(g.log_odds.flat[2440],.9);self.assertEqual(g.known_count,0)
         sample(g,[2],12);self.assertEqual(g.state.flat[2440],2)
