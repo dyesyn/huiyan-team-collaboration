@@ -73,7 +73,7 @@ class ProbabilityMapping(FourStateMapping):
         np.maximum.at(raw, inverse, values)  # same-scan WALL takes precedence
         self.probability_counts['duplicate_cells'] += len(flat) - len(unique)
         old = self.state.ravel()[unique]
-        usable = ((raw == FREE) | (raw == WALL)) & (old != NON_WALL_OBSTACLE)
+        usable = ((raw == FREE) | (raw == WALL))
         self.probability_counts['nonwall_samples_excluded'] += int(np.count_nonzero(old == NON_WALL_OBSTACLE))
         flat, raw = unique[usable], raw[usable]
         if not len(flat):
