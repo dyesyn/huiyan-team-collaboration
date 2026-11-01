@@ -4,9 +4,28 @@
 
 开始工作前先读[AGENTS.md](AGENTS.md)，继续开发前按其中规则保护未提交成果。
 
-当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV2Drone`（基于Fused v11c的统一整合版）。蓝方入口保持不变；`BaselineV1Drone`及历史继承组件保留用于回退。正常运行直接使用当前solutions源码，不依赖历史worktree或实验目录。
+当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `MappingFusionDrone`（基于#12的统一任务与建图证据修复版）。蓝方入口保持不变；`BaselineV1Drone`及历史继承组件保留用于回退。正常运行直接使用当前solutions源码，不依赖历史worktree或实验目录。
 
-## Baseline v2：当前统一交付
+## 当前交付：统一任务、独立全局前沿截止与位姿/融合证据修复
+
+- `UnifiedFrontierDrone`将探索与布弹请求交给同一个任务前沿和运动执行器；插入任务执行、库存确认及恢复任务统一管理，75项参数固定在`unified_profile.py`，所有地图采用相同参数。
+- `GlobalFrontierFinishDrone`独立评估全图FREE/UNKNOWN边界的射线潜力，预测200/400步地图净变化并扣除官方时间成本；不向导航生成目标。完成库存/任务后由实际收到信息选出的局部候选提交，保留步数与墙钟兜底。冻结模型在`global_finish_profile.py`，运行不读训练数据。
+- `MappingFusionDrone`在原四态概率建图前使用上一实际命令、GPS、罗盘和完整里程计做因果位姿估计；以`alpha-theta`处理机体坐标，避免将同源派生速度当作独立测量。普通队友分类更新保留本机独立证据，语义epoch更新仍清空过时证据。无线格式、原观测时间/来源、布弹脉冲/库存确认及A输出契约保留。
+
+以#12原始参数版为主对照，Map01/02/03/04/05/07各3组同种子Competition、5机每机2弹，平均小计 **60.847→66.480/80（+5.633）**，17/18提升，逐图均值全提升，最差单对−1.522；候选180/180弹、无阵亡/非法动作/崩溃/墙钟硬超限。蓝方20% pending，不当0分。性能数据使用同一新版官方引擎快照；框架/地图/评分器不随本算法改动上传，正式运行须使用对应官方环境。
+
+Map07仍有明显波动：相对上一未发布实验版存在单轮−9.109，不能据本次对#12增益宣称消除不稳定性。接触期间自由运动预测和地图融合仍有偏差，后续继续独立改进建图。本版没有开启TLS、扫描配准或离线研究的自适应接触滤波。详细逐场分项、参数与局限见本版PR。
+
+```bash
+.venv/bin/python -B -m swarm_rescue.solutions.mapping_release_checks
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_contract_checks
+.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map04 --seed 2026110121 --output local_artifacts/mapping_release_review
+```
+
+新评测工具另记录直接计时的`control_inclusive`，包含新增位姿滤波；不能用整轮墙钟除以步数。每轮使用新输出目录。
+
+## 历史Baseline v2：统一交付
+
 
 保留原exp001倍率1.0的四态概率建图、Frontier/BFS/Mission/Motion、TeamRadio、局部两弹机会规划及动态提交，新增：
 
@@ -28,7 +47,7 @@
 
 ## 历史Baseline v1：团队阶段基线
 
-发布v1时的工厂返回`BaselineV1Drone`；目前默认已经切换为上文v2。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
+发布v1时的工厂返回`BaselineV1Drone`；目前默认已经切换为上文MappingFusionDrone。该类直接继承完整实测v11c；没有混合各实验的最好参数，也没有按地图编号设定策略。默认选择exp001原始证据倍率1.0（WALL +0.90、FREE −0.35、赔率限幅±4、阈值+1.25/−0.80），不启用后续网块引导、递归/形态重建或扫描匹配。
 
 - 探索与执行：Frontier候选、已知自由空间BFS、目标持续性、低增益局部循环退出；Mission协调探索、有限布弹调整和有界信息交接，Motion保留避障/脱困及物理反馈。
 - 建图与通信：四态概率地图，稀疏合法语义识别非墙障碍；单扫描去重、相关视点限频、语义保护、带时间/来源的LWW合并。通信外层仍为10项`team-v2`，地图编码为`four-state-v1`，本机事件有保底发送机会。概率不跨机直接求和；五机应统一运行本基线，不能与旧三态地图策略直接混编。
