@@ -28,7 +28,7 @@ def statistics(values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--map', choices=tuple(f'Map{i:02}' for i in range(1, 6)), required=True)
+    parser.add_argument('--map', choices=tuple(f'Map{i:02}' for i in (1,2,3,4,5,7)), required=True)
     parser.add_argument('--seed', type=int, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--source', type=Path, help='Optional frozen complete solution package')
@@ -66,7 +66,9 @@ def main():
             self.samples[name].append(elapsed)
 
         def control(self):
+            algorithm_started=time.perf_counter()
             command = super().control()
+            self.samples['control_inclusive'].append(time.perf_counter()-algorithm_started)
             self.illegal += int(any(not math.isfinite(float(v)) or abs(float(v)) > 1
                                    for v in command.values()) or command['grasper'] != 0)
             if self.elapsed_timestep % 12 == 0 and not self.removed:
@@ -102,7 +104,7 @@ def main():
                 end_reasons=[d.end_reason for d in drones if d.end_reason],
                 map_count_consistent=all(d.grid.known_count == np.count_nonzero(d.grid.state) for d in drones),
                 timing={key:statistics([v for d in drones for v in d.samples[key]])
-                        for key in ('control', 'mapping', 'motion', 'planning', 'send', 'receive')},
+                        for key in ('control', 'control_inclusive', 'mapping', 'motion', 'planning', 'send', 'receive')},
                 difficulty='pending')
             record['submission_valid'] = bool(selected is not None
                 and selected._exploration_map_submission.shape == (selected.grid.height, selected.grid.width)

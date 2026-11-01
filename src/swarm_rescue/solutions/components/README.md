@@ -2,16 +2,18 @@
 
 2026-10-19 新增：[独立雷达层接口与实验候选](RADAR_LAYER.md)。`RadarLayer` 不依赖决策，`HighRecallRadarMapping` 为官方评分向候选，供 `MAP_CLASS` 显式替换（不代表严格像素精度更高）；默认生产入口和四态通信协议不变。
 
-默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `BaselineV2Drone`，继承完整v11c。历史版本类名作为兼容适配层保留，不能据此认定所有旧策略同时生效。
+默认工厂：`my_drone_eval.py::drone_class_for_mode("place")` → `MappingFusionDrone`。继承链为MappingFusion → GlobalFrontierFinish → UnifiedFrontier → BaselineV2；旧Baseline类作为兼容依赖和对照保留。
 
 | 关注点 | 当前有效入口 |
 |---|---|
-| 建图 | `probability_mapping.py::ProbabilityMapping` → `FourStateMapping`；exp001倍率1.0 |
-| 导航 | 原Frontier/BFS/Motion＋`wall_review.py`私有反证放行／重检查＋`regional_guidance.py`有界软引导 |
-| Mission及协同 | `mission_manager.py`、`mission_navigation.py`、`mission_handoff.py`、`local_cycle.py` |
-| 地图/意图通信 | `FairMapRadio` → `FourStateRadio`；`placement_intents.py` |
-| 布弹与物理确认 | `opportunity_portfolio.py`、`geometric_placement.py`；`BombDeployment`仍为物理执行器 |
-| 收尾与提交 | `adaptive_submission.py`；绝对Known≥97%、有界延后和实际截止；`submission_output.py`固定A输出 |
+| 位姿与建图 | `measurement_pose.py::OdometryPoseFilter`、`measurement_mapping.py::PoseKeep` → 原`ProbabilityMapping`/`FourStateMapping`；当前因果位姿用于射线和语义 |
+| 探索/插入布弹执行 | `unified_frontier.py::SharedMissionPolicy/PriorityMotion`、`unified_requests.py`；任务共用前沿，单一运动执行器 |
+| 固定参数 | `unified_profile.py`，75项运动/规划/任务参数；所有地图一致 |
+| 地图/意图通信 | 原`FairMapRadio` → `FourStateRadio`，来源与观测时间保留；不跨机累加概率 |
+| 独立提交评估 | `full_map_frontier.py`、`global_frontier_finish.py`；不读导航候选、位置或路径，不生成航点 |
+| 提交模型/输出 | `global_finish_profile.py`冻结双窗模型，原硬截止兜底；`submission_output.py`固定A输出 |
+
+`PoseKeep`仅在明确语义epoch更新时重置过时本机证据；普通远端分类仍通过原四态LWW更新公开状态，但保留独立本机赔率。位姿滤波只接收合法GPS/罗盘/完整里程计及上一实际命令，不重复融合派生世界速度，不使用真值或跨机共享对象。未开启TLS/配准或自适应接触滤波；其局限和18组同种子结果见本版PR。以下旧区域/反应式组件说明只作继承接口参考。
 
 四态值为0未知、1自由、2计分墙、3非墙障碍；事实地图只有1可导航，只有2进入布弹墙体收益。B组只在实时LiDAR反证支持下，短时将弱WALL放入私有导航视图；事实地图和通信状态仍由原概率／语义更新逻辑管理，NON_WALL_OBSTACLE始终阻挡导航。最终提交集合单独由WALL经A组6px膨胀、公开边框恢复及非墙排除生成，不反写四态状态。团队地图块保留four-state-v1语义版本，不发送概率和、不将重复中继算新证据。替换建图时应继承当前四态接口，不能用队友三态完整mapping.py直接覆盖。
 
@@ -25,7 +27,7 @@
 
 ## 旧反应式组件接口（保留参考）
 
-当前默认入口 `my_drone_eval.py` → `BaselineV2Drone`；以下只描述历史反应式组件，不能作为当前默认策略说明。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
+当前默认入口 `my_drone_eval.py` → `MappingFusionDrone`；以下只描述历史反应式组件，不能作为当前默认策略说明。`CooperativePlaceDrone`保留为旧反应式组件。主控制器编排模块；组件各机独立实例化，没有跨无人机共享地图。
 
 | 负责人方向 | 类和文件 | 输入与输出 |
 |---|---|---|
