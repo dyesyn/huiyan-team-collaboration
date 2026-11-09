@@ -42,8 +42,14 @@ from swarm_rescue.maps.map_02 import Map02
 from swarm_rescue.maps.map_03 import Map03
 from swarm_rescue.maps.map_04 import Map04
 from swarm_rescue.maps.map_05 import Map05
+from swarm_rescue.maps.map_07 import Map07
+from swarm_rescue.maps.map_07t4 import Map07t4
 
-from swarm_rescue.solutions.my_drone_eval import drone_class_for_mode
+from swarm_rescue.maps.map_06 import Map06
+from swarm_rescue.maps.map_08 import Map08
+from swarm_rescue.maps.map_09 import Map09
+
+from swarm_rescue import entry_point as drone_entry
 
 
 class Launcher:
@@ -292,7 +298,7 @@ class Launcher:
             return None
 
         round_team_mode = self._resolve_team_mode(eval_config)
-        drone_type = drone_class_for_mode(round_team_mode.value)
+        drone_type = drone_entry.drone_class_for_mode(round_team_mode.value)
         map_kwargs = {
             "drone_type": drone_type,
             "zones_config": eval_config.zones_config,
@@ -314,6 +320,9 @@ class Launcher:
                                           total_number_bombs=self.number_bombs,
                                           exploration_threshold_for_time_bonus=(
                                               self.eval_plan.exploration_threshold_for_time_bonus
+                                          ),
+                                          time_best_ratio=(
+                                              self.eval_plan.time_best_ratio
                                           ))
 
         num_round_str = str(num_round)
@@ -465,6 +474,7 @@ class Launcher:
         placed_bombs_path = None
         remaining_inventory = 0
         place_phase1 = None
+        placed_bomb_count = the_map.number_bombs
         if round_team_mode == TeamMode.PLACE:
             remaining_inventory = sum(
                 d.carried_bombs_count() for d in the_map.drones
@@ -535,9 +545,14 @@ class Launcher:
             expected_bombs = (
                 the_map.number_drones * eval_config.initial_bombs_per_drone
             )
+            # Only bombs that were not disposed during the red round count as
+            # placed: a disposed bomb is not written to the bombs file, so it is
+            # not a bomb the blue team faces.
+            live_bombs = the_map.live_bombs
+            placed_bomb_count = len(live_bombs)
             bomb_positions = [
                 tuple(float(c) for c in bomb.true_position())
-                for bomb in (getattr(the_map, "_bombs", None) or [])
+                for bomb in live_bombs
             ]
             # Wall scoring/visualization use a walls-only grid built from the
             # map's real wall entities (captured before the playground cleanup
@@ -551,7 +566,7 @@ class Launcher:
                 elapsed_walltime=my_gui.elapsed_walltime,
                 max_walltime_limit=self.max_walltime_limit,
                 score_exploration_trajectory=score_exploration,
-                placed_count=the_map.number_bombs,
+                placed_count=placed_bomb_count,
                 expected_count=expected_bombs,
                 has_crashed=has_crashed,
                 bomb_positions=bomb_positions,
@@ -610,7 +625,7 @@ class Launcher:
                 my_gui.is_max_walltime_limit_reached,
                 has_crashed,
                 round_team_mode,
-                the_map.number_bombs,
+                placed_bomb_count,
                 placed_bombs_path,
                 remaining_inventory,
                 place_phase1)

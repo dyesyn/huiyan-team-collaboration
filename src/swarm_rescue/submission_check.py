@@ -3,21 +3,38 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import yaml
 
+# Participant-facing name, produced by create_zip_submission.sh.
 SUBMISSION_ZIP_RE = re.compile(
     r"^team(\d{3})_(preliminary|semifinal|final)\.zip$"
 )
 
-EVAL_STEPS = ("preliminary", "semifinal", "final")
+# Organizer archive name. Submissions received by mail are renamed by the
+# backend to underscore-separated fields whose *second* field is the team
+# number, e.g. ``20261013_544_team544_blue_ve1.zip``. Participants never
+# produce this shape; it exists so an archived batch can be labelled with the
+# date, side and version it was received under.
+ARCHIVE_SUBMISSION_ZIP_RE = re.compile(r"^[^_]+_(\d+)(?:_[^_]+)*\.zip$")
 
 REQUIRED_ZIP_ENTRIES = (
     "my_drone_eval.py",
     "team_info.yml",
     "req.txt",
 )
+
+# The one entry the installer copies out of the zip root whose absence changes
+# *which strategy runs* rather than merely failing the run: without it the
+# engine's own example entry point keeps resolving, and the team would be
+# scored on the bundled example strategy.
+ENTRY_MODULE = "my_drone_eval.py"
+
+# Error prefix for a submission the evaluator refuses to run because installing
+# it would not evaluate the submitted code. smoke.py maps this to
+# ``invalid_input``; a simulation that crashed stays ``fail``.
+INVALID_SUBMISSION_PREFIX = "invalid_submission:"
 
 # Optional image pointer. Lives in solutions/ (so it ends up at the zip root).
 # Empty or comment-only content means "evaluate the code shipped in this zip".
@@ -46,7 +63,13 @@ FORBIDDEN_ZIP_BASENAMES = frozenset({
     "launcher.py",
 })
 
-# Bundled weights are allowed for deep-learning submissions (see submission_guidelines.md).
+# Bundled weights are allowed for deep-learning submissions (see the packaged-
+# weight rules in doc/participants/03-提交检查与打包.md). The submission
+# installer keeps the same tuple so a file this check tolerates is a file it
+# actually ships into solutions/; tests/test_submission_installer.py pins the two
+# copies together, which is why this one stays duplicated rather than imported.
+# This file is renamed into the participant tree by scripts/build_public_branch.sh
+# and the installer module is organizer-only there, so importing it would break.
 MODEL_WEIGHT_SUFFIXES = (
     ".pth",
     ".pt",
@@ -124,20 +147,60 @@ class SubmissionCheckResult:
         self.warnings.append(message)
 
 
+def parse_submission_team_number(name: str) -> Optional[int]:
+    """Return the team number encoded in a valid submission zip name.
+
+    A name is valid when it matches the participant format
+    (``teamNNN_{preliminary,semifinal,final}.zip``) or the organizer archive
+    format (``<field>_<team number>_<fields...>.zip``).
+    """
+    for pattern in (SUBMISSION_ZIP_RE, ARCHIVE_SUBMISSION_ZIP_RE):
+        match = pattern.match(name)
+        if match:
+            return int(match.group(1))
+    return None
+
+
 def is_valid_submission_name(name: str) -> bool:
-    return SUBMISSION_ZIP_RE.match(name) is not None
+    return parse_submission_team_number(name) is not None
 
 
-def parse_submission_zip_name(name: str) -> Optional[Tuple[int, str]]:
-    """Return (team_number, evalstep) when name is valid."""
-    match = SUBMISSION_ZIP_RE.match(name)
-    if not match:
-        return None
-    return int(match.group(1)), match.group(2)
+def is_submission_stem(stem: str) -> bool:
+    """True when *stem* is a submission directory name (a zip name without .zip)."""
+    return parse_submission_team_number(f"{stem}.zip") is not None
+
+
+def duplicate_team_numbers(zips: Iterable[Path]) -> Dict[int, List[Path]]:
+    """Return team number -> claiming zips, keeping only numbers claimed more than once."""
+    by_number: Dict[int, List[Path]] = {}
+    for zip_path in zips:
+        number = parse_submission_team_number(zip_path.name)
+        if number is None:
+            continue
+        by_number.setdefault(number, []).append(zip_path)
+    return {
+        number: paths
+        for number, paths in by_number.items()
+        if len(paths) > 1
+    }
+
+
+def format_duplicate_team_numbers(duplicates: Dict[int, List[Path]]) -> str:
+    """Render a duplicate-team-number report for an error message."""
+    return "; ".join(
+        f"{number:03d} ({', '.join(p.name for p in paths)})"
+        for number, paths in sorted(duplicates.items())
+    )
 
 
 def list_submission_zips(directory: Path) -> List[Path]:
-    """Return sorted valid submission zip paths in directory."""
+    """Return sorted valid submission zip paths in directory.
+
+    Team numbers must be unique inside one submissions directory: the evaluator
+    keys result directories, bomb artifacts and blue-team run names by the
+    number, so two zips claiming one number would overwrite each other's runs
+    and silently drop a team from the batch.
+    """
     if not directory.is_dir():
         raise FileNotFoundError(f"Submissions directory not found: {directory}")
 
@@ -145,6 +208,14 @@ def list_submission_zips(directory: Path) -> List[Path]:
         p for p in sorted(directory.iterdir())
         if p.is_file() and is_valid_submission_name(p.name)
     ]
+
+    duplicates = duplicate_team_numbers(zips)
+    if duplicates:
+        raise ValueError(
+            f"Duplicate team numbers in {directory}: "
+            f"{format_duplicate_team_numbers(duplicates)}"
+        )
+
     return zips
 
 
@@ -152,24 +223,152 @@ def zip_stem(zip_path: Path) -> str:
     return zip_path.stem
 
 
+def _zip_members_by_basename(names: Iterable[str]) -> Dict[str, List[str]]:
+    """Group archive member names by their file name, keeping every occurrence."""
+    by_base: Dict[str, List[str]] = {}
+    for name in names:
+        norm = name.replace("\\", "/")
+        if norm.endswith("/"):
+            continue
+        base = norm.rsplit("/", 1)[-1]
+        if base:
+            by_base.setdefault(base, []).append(norm)
+    return by_base
+
+
+def _check_required_entries_at_root(names: set) -> Optional[str]:
+    """Return an error when a required file is missing or nested, else None.
+
+    Root level matters: the installer copies ``my_drone_eval.py`` (and the two
+    other required files) out of the zip root, so a submission whose entry file
+    sits inside a folder installs *no* entry point at all. The engine's own
+    example entry point then stays in place and the team would be scored on
+    example code, which is why a nested required file is rejected here rather
+    than tolerated.
+    """
+    by_base = _zip_members_by_basename(names)
+    problems: List[str] = []
+    for required in REQUIRED_ZIP_ENTRIES:
+        found = by_base.get(required, [])
+        if required in found:
+            continue
+        if found:
+            problems.append(
+                f"{required} must be at the zip root, not inside a folder "
+                f"(found: {sorted(found)[0]}). Zip the contents of your "
+                "solutions folder, not the folder itself."
+            )
+        else:
+            problems.append(f"{required} is missing")
+    if not problems:
+        return None
+    return "; ".join(problems)
+
+
+def _check_entry_module_source(names: set, sources: List[Tuple[str, str]]) -> Optional[str]:
+    """Check the zip-root entry module defines one of the two accepted entries.
+
+    Mirrors ``validate_my_drone_eval_source`` for an archive, without writing the
+    member to disk.
+    """
+    if ENTRY_MODULE not in names:
+        # Missing or nested: already reported by the root-level check.
+        return None
+
+    source = next(
+        (text for name, text in sources if name.replace("\\", "/") == ENTRY_MODULE),
+        None,
+    )
+    if source is None:
+        return None
+    try:
+        tree = ast.parse(source, filename=ENTRY_MODULE)
+    except SyntaxError as exc:
+        return f"{ENTRY_MODULE} syntax error: {exc}"
+    return _entry_point_error(tree, ENTRY_MODULE)
+
+
 def validate_zip_contents(zip_path: Path) -> Tuple[bool, Optional[str]]:
-    """Check that zip contains required submission files."""
+    """Decide whether a submission zip may be evaluated at all.
+
+    This is the only gate every batch command consults (place / rescue /
+    competition / re-eval / reference-blue selection / smoke), so it runs the
+    checks that stop a submission from being *silently* evaluated as somebody
+    else's code: the required files must sit at the zip root, the entry module
+    must define an entry point, the project tree must not be smuggled in, and
+    ``team_info.yml`` must load. Anything it lets through is what the evaluator
+    runs, and the team's score is attributed to the code in the zip.
+
+    The optional ``image_ref.txt`` pointer is deliberately *not* fatal here: a
+    malformed pointer is caught by ``validate_zip_archive`` and by the image
+    preflight, while refusing the zip outright would also hide the rest of the
+    submission.
+    """
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             names = set(zf.namelist())
     except zipfile.BadZipFile:
         return False, f"Invalid zip file: {zip_path}"
+    except OSError as exc:
+        return False, f"Unreadable zip file: {zip_path} ({exc})"
 
-    normalized = set()
-    for name in names:
-        base = name.split("/")[-1] if "/" in name else name
-        if base:
-            normalized.add(base)
+    root_error = _check_required_entries_at_root(names)
+    if root_error:
+        return False, f"{zip_path.name}: {root_error}"
 
-    missing = [req for req in REQUIRED_ZIP_ENTRIES if req not in normalized]
-    if missing:
-        return False, f"Missing required files in {zip_path.name}: {', '.join(missing)}"
+    result = SubmissionCheckResult()
+    _check_zip_entries(names, result, zip_path)
+    if result.errors:
+        return False, result.errors[0]
+
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            sources = _python_sources_from_zip(zf)
+    except (zipfile.BadZipFile, KeyError, OSError):
+        sources = []
+
+    entry_error = _check_entry_module_source(names, sources)
+    if entry_error:
+        return False, f"{zip_path.name}: {entry_error}"
+
+    team_error = _check_team_info_member(zip_path, names)
+    if team_error:
+        return False, f"{zip_path.name}: {team_error}"
+
     return True, None
+
+
+def _check_team_info_member(zip_path: Path, names: set) -> Optional[str]:
+    """Check that the zip-root team_info.yml can be loaded by the run.
+
+    The zip file name is the identity of record: ``run_job`` pins
+    ``team_number`` to it before the simulation starts, so a stale, missing or
+    non-numeric number in the YAML is rewritten and cannot mislabel the result.
+    Refusing a mismatch here would contradict that rule and reject an archive
+    renamed after the fact, which the pipeline allows.
+
+    What the run cannot repair is a file it cannot load at all, so only that is
+    fatal here. Field completeness and the team-number agreement are the
+    participant's own pre-flight (``check_submission.sh`` →
+    ``validate_team_info_yaml``), where a mismatch is still actionable.
+    """
+    member = "team_info.yml"
+    if member not in _zip_members_by_basename(names).get(member, []):
+        return None
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            raw = zf.read(member).decode("utf-8", errors="replace")
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        return f"team_info.yml unreadable: {exc}"
+
+    try:
+        config = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:
+        return f"Invalid YAML in team_info.yml: {exc}"
+
+    if not isinstance(config, dict):
+        return "team_info.yml must contain a YAML mapping"
+    return None
 
 
 def validate_image_ref(ref: str) -> Optional[str]:
@@ -334,6 +533,24 @@ def validate_team_info_yaml(
     }, None
 
 
+def _entry_point_error(tree: ast.AST, label: str) -> Optional[str]:
+    """Return an error when *tree* defines neither accepted entry point."""
+    has_drone_class_for_mode = False
+    has_my_drone_eval_class = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "drone_class_for_mode":
+            has_drone_class_for_mode = True
+        if isinstance(node, ast.ClassDef) and node.name == "MyDroneEval":
+            has_my_drone_eval_class = True
+
+    if not has_drone_class_for_mode and not has_my_drone_eval_class:
+        return (
+            f"{label} must define drone_class_for_mode(mode) "
+            "or class MyDroneEval"
+        )
+    return None
+
+
 def validate_my_drone_eval_source(source_path: Path) -> Optional[str]:
     """Syntax-check my_drone_eval.py and verify an entry point is defined."""
     if not source_path.is_file():
@@ -345,20 +562,7 @@ def validate_my_drone_eval_source(source_path: Path) -> Optional[str]:
     except SyntaxError as exc:
         return f"my_drone_eval.py syntax error: {exc}"
 
-    has_drone_class_for_mode = False
-    has_my_drone_eval_class = False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "drone_class_for_mode":
-            has_drone_class_for_mode = True
-        if isinstance(node, ast.ClassDef) and node.name == "MyDroneEval":
-            has_my_drone_eval_class = True
-
-    if not has_drone_class_for_mode and not has_my_drone_eval_class:
-        return (
-            "my_drone_eval.py must define drone_class_for_mode(mode) "
-            "or class MyDroneEval"
-        )
-    return None
+    return _entry_point_error(tree, "my_drone_eval.py")
 
 
 def validate_req_txt(req_path: Path) -> Optional[str]:
@@ -553,12 +757,13 @@ def scan_submission_python_sources(
         )
 
 
+def _is_model_weight(name: str) -> bool:
+    """True when *name* carries one of the allowed model-weight suffixes."""
+    return name.replace("\\", "/").lower().endswith(MODEL_WEIGHT_SUFFIXES)
+
+
 def _zip_has_model_weights(names: set) -> bool:
-    for entry in names:
-        lower = entry.replace("\\", "/").lower()
-        if any(lower.endswith(suffix) for suffix in MODEL_WEIGHT_SUFFIXES):
-            return True
-    return False
+    return any(_is_model_weight(entry) for entry in names)
 
 
 def _check_zip_entries(names: set, result: SubmissionCheckResult, zip_path: Path) -> None:
@@ -596,9 +801,7 @@ def _check_zip_entries(names: set, result: SubmissionCheckResult, zip_path: Path
                     continue
                 if info.file_size <= LARGE_FILE_WARN_BYTES:
                     continue
-                norm = info.filename.replace("\\", "/").lower()
-                is_weight = any(norm.endswith(suffix) for suffix in MODEL_WEIGHT_SUFFIXES)
-                if is_weight:
+                if _is_model_weight(info.filename):
                     continue
                 result.add_warning(
                     f"Large non-model file in zip ({info.filename}, "
@@ -630,16 +833,14 @@ def validate_zip_archive(zip_path: Path) -> SubmissionCheckResult:
         result.add_error(f"File not found: {path}")
         return result
 
-    if not is_valid_submission_name(path.name):
+    team_number = parse_submission_team_number(path.name)
+    if team_number is None:
         result.add_error(
             "Zip file name must match teamNNN_{preliminary,semifinal,final}.zip "
+            "or the archive form <field>_<team number>_<fields>.zip "
             f"(got {path.name})"
         )
         return result
-
-    parsed = parse_submission_zip_name(path.name)
-    assert parsed is not None
-    team_number, _evalstep = parsed
 
     ok, err = validate_zip_contents(path)
     if not ok:
