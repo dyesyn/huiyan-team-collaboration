@@ -107,3 +107,8 @@ tests/map_score/__pycache__/
 *.pem
 *.key
 .gh-local/
+
+# Official refresh: local sources and runtime artifacts
+venv/
+/swarm-eod-main.zip
+/swarm-eod-main.zip:Zone.Identifier
