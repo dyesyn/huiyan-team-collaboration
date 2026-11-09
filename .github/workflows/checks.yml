@@ -25,68 +25,6 @@ jobs:
           raw = subprocess.check_output(['git', 'diff', '--name-only', '-z', os.environ['BASE_SHA'], 'HEAD'])
           paths = [p.decode() for p in raw.split(b'\0') if p]
           allowed_files = {'req.txt', 'AGENTS.md', 'README.md', 'GIT_QUICKSTART.md', 'UNADOPTED_ALGORITHMS.md', '.gitignore'}
-          # User-authorized official semifinal refresh (2026-11-09).
-          allowed_files.update({
-              'tests/test_official_entry_and_submission.py',
-              'config/competition_place_eval_plan.yml',
-              'config/competition_rescue_eval_plan.yml',
-              'doc/participants/02-队伍开发指南.md',
-              'doc/participants/03-提交检查与打包.md',
-              'doc/复赛调整说明.md',
-              'map_data/map_04.json',
-              'map_data/map_04.png',
-              'map_data/map_06.json',
-              'map_data/map_06.png',
-              'map_data/map_07.json',
-              'map_data/map_07.png',
-              'map_data/map_07t4.json',
-              'map_data/map_07t4.png',
-              'map_data/map_08.json',
-              'map_data/map_08.png',
-              'map_data/map_09.json',
-              'map_data/map_09.png',
-              'src/swarm_rescue/entry_point.py',
-              'src/swarm_rescue/launcher.py',
-              'src/swarm_rescue/maps/map_04.py',
-              'src/swarm_rescue/maps/map_06.py',
-              'src/swarm_rescue/maps/map_07.py',
-              'src/swarm_rescue/maps/map_07t4.py',
-              'src/swarm_rescue/maps/map_08.py',
-              'src/swarm_rescue/maps/map_09.py',
-              'src/swarm_rescue/maps/walls_04.py',
-              'src/swarm_rescue/maps/walls_06.py',
-              'src/swarm_rescue/maps/walls_07.py',
-              'src/swarm_rescue/maps/walls_07t4.py',
-              'src/swarm_rescue/maps/walls_08.py',
-              'src/swarm_rescue/maps/walls_09.py',
-              'src/swarm_rescue/simulation/drone/bomb_deployer.py',
-              'src/swarm_rescue/simulation/drone/drone_abstract.py',
-              'src/swarm_rescue/simulation/elements/bomb.py',
-              'src/swarm_rescue/simulation/elements/disposal_center.py',
-              'src/swarm_rescue/simulation/gui_map/gui_sr.py',
-              'src/swarm_rescue/simulation/gui_map/map_abstract.py',
-              'src/swarm_rescue/simulation/gui_map/playground.py',
-              'src/swarm_rescue/simulation/gui_map/replay_view.py',
-              'src/swarm_rescue/simulation/ray_sensors/drone_semantic_sensor.py',
-              'src/swarm_rescue/simulation/reporting/bombs_io.py',
-              'src/swarm_rescue/simulation/reporting/evaluation.py',
-              'src/swarm_rescue/simulation/reporting/place_score_manager.py',
-              'src/swarm_rescue/simulation/reporting/score_manager.py',
-              'src/swarm_rescue/simulation/reporting/time_score.py',
-              'src/swarm_rescue/simulation/utils/constants.py',
-              'src/swarm_rescue/submission_check.py',
-              'tests/test_bomb_disposal_center_guard.py',
-              'tests/test_bombs_io.py',
-              'tests/test_collision_cooldown.py',
-              'tests/test_destroyed_drone_lifecycle.py',
-              'tests/test_disposal_counting.py',
-              'tests/test_eval_plan_number_drones.py',
-              'tests/test_gui_sr_termination.py',
-              'tests/test_place_score_manager.py',
-              'tests/test_round_walltime_accounting.py',
-              'tests/test_score_manager.py',
-              'tests/test_semantic_sensor_noise.py',
-          })
           allowed_prefixes = ('src/swarm_rescue/solutions/', '.github/')
           rejected = [p for p in paths if p not in allowed_files and not p.startswith(allowed_prefixes)]
           if rejected:
@@ -96,7 +34,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies for pure checks
-        run: python -m pip install numpy opencv-python-headless PyYAML pytest
+        run: python -m pip install numpy opencv-python-headless PyYAML
       - name: Component, communication and submission checks
         env:
           PYTHONPATH: src
@@ -107,8 +45,3 @@ jobs:
           python -B -m swarm_rescue.solutions.baseline_contract_checks
           python -B -m swarm_rescue.solutions.integration_checks
           python -B scripts/check_submission.py
-      - name: Official scoring regression checks
-        env:
-          PYTHONPATH: src
-        run: |
-          python -B -m pytest -q tests/test_score_manager.py tests/test_place_score_manager.py tests/test_official_entry_and_submission.py

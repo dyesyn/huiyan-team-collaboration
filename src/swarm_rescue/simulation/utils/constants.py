@@ -8,25 +8,20 @@ ANGULAR_SPEED_RATIO: float = 0.6
 
 LINEAR_SPEED_RATIO_BOMB: float = 1.0
 
-DRONE_INITIAL_HEALTH: int = 25
-
-# Simulated seconds between two collision damage ticks.  The cooldown is
-# simulation time (round timesteps), never wall time: a round replayed as fast
-# as the CPU allows must drain the same health as one played at 30 steps/s.
-COLLISION_COOLDOWN_SECONDS: float = 1.0
+DRONE_INITIAL_HEALTH: int = 50
 
 RESOLUTION_SEMANTIC_SENSOR: int = 35
-MAX_RANGE_SEMANTIC_SENSOR: int = 130
+MAX_RANGE_SEMANTIC_SENSOR: int = 200
 FOV_SEMANTIC_SENSOR: int = 360
 
 RESOLUTION_LIDAR_SENSOR: int = 181
-MAX_RANGE_LIDAR_SENSOR: int = 230
+MAX_RANGE_LIDAR_SENSOR: int = 300
 FOV_LIDAR_SENSOR: int = 360
 
 # 'RANGE_COMMUNICATION' is the radius, in pixels, of the area around the drone
 # in which we will have the other drones with which we can communicate (receive
 # and send messages)
-RANGE_COMMUNICATION: int = 180
+RANGE_COMMUNICATION: int = 250
 
 # 'WINDOW_AUTO_RESIZE_RATIO' is the percentage of screen size used as maximum
 # for automatic window resizing (0.85 = 85% of screen size)

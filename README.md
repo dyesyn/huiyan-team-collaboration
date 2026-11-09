@@ -6,15 +6,6 @@
 
 当前红方唯一默认入口：`src/swarm_rescue/solutions/my_drone_eval.py` → `BaselineV2Drone`（基于Fused v11c的统一整合版）。蓝方入口保持不变；`BaselineV1Drone`及历史继承组件保留用于回退。正常运行直接使用当前solutions源码，不依赖历史worktree或实验目录。
 
-## 2026-11-09 官方复赛环境更新
-
-已同步官方新版框架及 Map06、Map07t4、Map08、Map09 与地图资源。默认红/蓝评测计划改为 Map06、两回合，并启用 `NO_COM_ZONE` 和 `NO_GPS_ZONE`；实际区域是否生成取决于地图实现。GPS禁区同时禁用GPS和指南针，通信禁区禁用通信设备，离区后按框架重新启用。
-
-官方参数变为：激光230px、语义130px、通信半径180px、初始健康25；红蓝时间满分阈值默认改为仿真步数上限的30%。评分采用共享 `time_score_fraction`；入口解析支持工厂函数优先、`MyDroneEval`类后备，提交入口必须位于zip根目录。具体规则见[官方复赛调整说明](doc/复赛调整说明.md)。
-
-现有 `solutions/`、默认入口、队伍信息、算法依赖与已有研究成果保持。本次只同步官方环境，未对旧算法中的量程/通信/健康阈值或禁区处理进行适配；旧框架成绩和此前RL估时不构成新环境性能保证。
-
-
 ## Baseline v2：当前统一交付
 
 保留原exp001倍率1.0的四态概率建图、Frontier/BFS/Mission/Motion、TeamRadio、局部两弹机会规划及动态提交，新增：
