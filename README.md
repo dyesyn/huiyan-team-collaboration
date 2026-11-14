@@ -111,7 +111,7 @@ git config user.email "GitHub设置中的提交邮箱或noreply邮箱"
 .venv/bin/python -B scripts/check_submission.py
 
 # 默认算法，Map01 一轮，5机，正式竞赛模式
-.venv/bin/python -B -m swarm_rescue.solutions.baseline_validation --map Map01 --seed 2026101801 --output results_swarm_rescue/local_validation
+.venv/bin/python -B -m swarm_rescue.solutions.batch_validation --maps Map01 --seed 2026111201
 ```
 
 组件检查无需图形环境；整轮评测需要可用的显示服务，`headless` 不等于无需图形依赖。成绩对比使用相同地图、种子、机数和评测模式；布局难度 pending 时不把占位 0 当成有效分数。静态检查可能提示独立离线绘图工具的 `imshow`，这些工具不进入正式控制入口。提交包应只包含当前入口的依赖闭包、队伍信息及req.txt，不能把测试历史和整个工作区一并压缩。`BaselineV1Drone`及历史源码保留用于回退，正式入口始终只有一个。
