@@ -5,12 +5,12 @@ import unittest
 from swarm_rescue.solutions import fused_v6_checks,fused_v8_checks,fused_v9_checks,fused_v10_checks,fused_v11_checks
 
 class ReleaseWiring(unittest.TestCase):
-    def test_public_factory_selects_the_baseline_and_keeps_blue_entry(self):
+    def test_public_factory_selects_current_default_and_keeps_blue_entry(self):
         root=Path(__file__).parent
         tree=ast.parse((root/'my_drone_eval.py').read_text())
         value=next(n.value for n in tree.body if isinstance(n,ast.Assign)
                    and any(isinstance(t,ast.Name) and t.id=='PLACE_DRONE_CLASS' for t in n.targets))
-        self.assertIsInstance(value,ast.Name);self.assertEqual(value.id,'BaselineV2Drone')
+        self.assertIsInstance(value,ast.Name);self.assertEqual(value.id,'FreeSiteTaskDrone')
         self.assertTrue(any(isinstance(n,ast.ImportFrom) and n.module.endswith('my_drone_rescue_example') for n in tree.body))
         baseline=ast.parse((root/'baseline_v1.py').read_text())
         cls=next(n for n in baseline.body if isinstance(n,ast.ClassDef))

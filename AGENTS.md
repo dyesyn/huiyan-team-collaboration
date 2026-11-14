@@ -15,6 +15,8 @@
 
 本机如有 `local_artifacts/SESSION_STATE.md`，继续阅读其中的当前进度及报告位置。它是被忽略的本地记录，队友新克隆的副本可能没有；没有时，从当前代码、Git 状态和用户任务确定进度，不猜测历史实验或审批结果。
 
+跨轮批测统一使用 `.venv/bin/python -B -m swarm_rescue.solutions.batch_validation --solution my_drone_eval.py --maps all --seed 2026111201`，不再为每轮重写驱动。`--solution`可选solutions内文件/模块及`:ClassName`，`--maps`可指定如`Map01 Map04 Map07t4`，`--seed`每图重置。默认5机×2弹、competition、沿官方禁区、串行独立进程、无录制；输出到独立本地目录，逐图汇总分数/放弹/结束原因，布局难度pending不作0。完整用法与参数见[README“检查与合并”](README.md#检查与合并)。
+
 ## 开始工作前
 
 在项目根目录执行以下只读检查，确认当前仓库、分支和未提交修改：
@@ -64,7 +66,17 @@ git status --short --branch
 
 ## 代码与接口约束
 
-当前红方默认入口为 `my_drone_eval.py` → `BaselineV2Drone`（本轮统一整合版，基于完整Fused v11c）。当前根工作区已直接同步基线源码，正常运行和打包使用本目录，不再依赖历史worktree的PYTHONPATH覆盖。`CooperativePlaceDrone`等旧类名仅作为基线继承链依赖保留。建图、布弹、控制和通信的分工及契约见组件说明；默认参数在 `team_parameters.py`，继承 `experiment_parameters.py`。
+当前红方默认入口为 `my_drone_eval.py` → `FreeSiteTaskDrone`（2026-11-14禁区候选/任务一致性修复并经147复检采用，继承StationScheduledDrone）。原四态FREE→UNKNOWN边债与严格诊断保留，推进anchor只服务与16px操作性完成视图一致的待解决未知；60步路线寿命、途中15步检查、到达3步重选，认领和失败只加代价，不删事实边债。空间任务进展与路径版本分离，邻域内重规划不清空24步停滞历史。WALL/FREE单样本门槛0.90/−0.35、F1/TrackingPoseFilter、230px量程、合法禁GPS缓存、连续安全执行和A输出保持。
+
+处置站直视禁投默认保留：state3实际语义边界沿已知通路可见即禁投，UNKNOWN/WALL/角点阻挡，无固定半径，不阻通航/建图，不按地图开关。投放候选和实际脉冲位置还须为事实FREE，负禁区判断不等于可投。预计释放中心=合法实测墙面沿入射方向退18px，运动endpoint=墙面退2px，匹配原contact距endpoint16px制动；候选/收益/历史使用同一中心，实际投放再查当前位置。先可投筛选再去重/短名单，失效/已确认覆盖的历史值可撤回，不采样不可用0；取消撤回已有active意图。真实尝试/努力保留统计，但早期无效任务不永久耗尽整机6次/300步机会；任务128旅行/32接触等待/160活动/212到期、失败点8px/60步暂记、资源/健康/硬截止保持。脉冲0→1与库存确认不变。state3当前仅DISPOSAL_CENTER，扩展类别前须协调。
+
+正常完成判据仍16px障碍带/≤4格孤点/至少64安全FREE/连续30步＋flush复检；没有采用额外可信域、补墙或真值。仅对实际收到的新鲜在途placement承诺最多等160步，不等全队库存/联合ACK，硬截止绕过等待。147同seed五机×两弹competition禁区基线56.73/61.02/61.91 → 62.02/64.69/63.59，步1734/3450/4439 → 1472/2922/3548，均满10弹正常、无非法动作/无人移除；难度pending、单种子三图初筛，不宣称物理完整或全队已齐。旧StationScheduled/StationZone/TaskConsistent以及CredibleTask均保留对照；额外可信域消融无动作/分数收益并增加CPU，未合入默认。
+
+每4步prepare完整8px四态事实＋全部已持有原来源平面的tuple/bytes快照，真实收发由框架执行；旧6tile/32KiB是我方选择，当前完整外壳不再受其分块上限限制。一次非idle广播可携带准备时全部内容，不重写原时间/来源/语义，不将重复副本计作新证据；收集不重复编码，可能错过只持续1步的接触。官方严格<180px、禁区、逐跳时序仍有效，全量单跳不等于全队已齐或ACK。
+
+正常完成独立于导航/布弹事实：16px观测障碍带、≤4格且宽高≤16px未知孤点容差，从≥18px安全FREE视图检查，至少64安全FREE；每次事实更新重查、开放即清零稳定计时，连续30步及flush复检后由局部动态候选提交。不是沙盘精确墙段的物理完整性证明，不宣称全队ACK。布弹持有任务至完成或有界退出，不整体冻结建图/布弹；步数/墙钟硬兜底仍保留。未加禁区的上一轮147同seed五机×两弹competition：61.41/55.26/53.15 → 65.32/64.56/61.14，步1860/4650/5022 → 1556/3072/3588，均正常提交、满10弹，布局难度pending；仅三图单种子初筛，结果和未决事项查本机会话记录。
+
+旧BoundaryReactive/CentralBrain/SwarmTrajectory/Topology/ControlExplorationA为独立对照或继承依赖；旧中央指令、CandidatePlanner、MPC、TeamBehavior和联合ACK屏障不得混入新控制链。源码在根目录，无历史worktree依赖。
 
 - 仅使用合法测量和实际收到的消息；不得使用真值接口、框架内部真实位置、发送方对象的真实位置，或绕过传感器噪声。
 - 各机独立维护状态，通过框架通信交换信息；不得用跨机全局共享对象、额外网络服务绕过通信范围。
@@ -92,3 +104,18 @@ git status --short --branch
 记录地图分、炸墙分、时间分、实际放弹数、结束原因和产物位置。布局难度 pending／partial 不当作有效 0 分；算法耗时直接计时，不能把整轮墙钟除以步数当成单机耗时。
 
 任务结束前检查最终差异，说明完成内容、验证和未决事项；本机连续开发时更新 `local_artifacts/SESSION_STATE.md`，写明生产版本是否改变、实验是否合入、是否已获提交同意及下一步。用户未授权提交时，在工作区保留成果，明确说明未提交、未推送。
+<!-- deepseek-worker:start -->
+## DeepSeek Worker 协作规则
+
+以下命令均从项目目录执行；也可以把 `--repo <repo>` 放在子命令（例如 status 或 run）之前，指定目标项目目录。
+
+每次执行任务前，先运行 `/home/dyesyn/.local/bin/deepseek-worker status` 判断当前 `mode`。任务开始时运行 `/home/dyesyn/.local/bin/deepseek-worker begin --task-file <目标文件>` 获取 `job_id`；适合独立执行的代码、测试、实验、数据分析或维护任务，必须通过 `/home/dyesyn/.local/bin/deepseek-worker create <worker_id>`（仅首次创建）和 `/home/dyesyn/.local/bin/deepseek-worker run <worker_id> --job <job_id> --task-file <工作包>` 真正运行 Worker。每次主任务完成前运行 `/home/dyesyn/.local/bin/deepseek-worker finish <job_id>`。
+
+- `off`：不委派。
+- `auto`：可以委派；没有委派时，`finish` 必须提供 `--reason`。
+- `required`：必须委派；没有当前 `job_id` 对应的成功 Worker 记录时，不能用解释代替该记录。
+
+工作包必须包含目标、范围、限制和验收标准。Worker 自主规划、实现并运行测试。主代理决定架构和关键设计，并检查实际 diff 与关键测试结果。后续任务若保留 Worker 自身未提交的修改，只能在复核后使用 `--continue-dirty`。
+
+如果主代理本身是 Worker，不得再委派；本区块不能覆盖其上级任务中禁止递归委派的限制。关闭本程序不等于关闭 Codex 原生子代理工具。
+<!-- deepseek-worker:end -->
