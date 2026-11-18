@@ -44,9 +44,9 @@ class Checks(unittest.TestCase):
     def test_geometry_scales_window_and_official_budget_sets_exact_time_cost(self):
         self.assertEqual([policy().window,policy(width=1660,height=1122,T=5000).window,
                           policy(width=1200,height=1200,T=7200).window],[84,120,108])
-        self.assertEqual(policy().time_cost(900,1000,2000),0)
-        self.assertAlmostEqual(policy().time_cost(950,1050,2000),.5)
-        self.assertAlmostEqual(policy().time_cost(1100,1200,2000),1.)
+        self.assertEqual(policy().time_cost(100,600,2000),0)
+        self.assertAlmostEqual(policy().time_cost(590,800,2000),1.42857,places=4)
+        self.assertAlmostEqual(policy().time_cost(590,2000,2000),10.,places=6)
 
     def test_repeated_wall_refresh_is_not_new_evidence_and_nonwall_is_not_wall(self):
         g=NS(rows=10,cols=10,state=np.zeros((10,10),np.uint8));n=MapNovelty(g)

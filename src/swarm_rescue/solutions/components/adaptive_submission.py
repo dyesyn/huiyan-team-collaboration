@@ -9,6 +9,10 @@ import numpy as np
 
 from swarm_rescue.solutions.components.ratio_submission import RatioSubmission
 
+# Official red-team rule (semifinal): full time marks at or below this
+# fraction of the step limit, zero at the limit.
+TIME_BEST_RATIO = .3
+
 
 class MapNovelty:
     """Unique 32px wall patches suppress repeated ray/timestamp refresh noise."""
@@ -50,8 +54,16 @@ class AdaptiveSubmission(RatioSubmission):
 
     @staticmethod
     def time_cost(start,end,limit):
+        """Score points lost to elapsed steps beyond the full-score line.
+
+        The engine pays full time marks up to ``TIME_BEST_RATIO * limit`` and
+        zero at the limit, so the marginal cost is ``10 / ((1 - ratio) * limit)``
+        points per step (time carries 10% of the round). The semifinal rule
+        moved the line from 0.5 to 0.3; keeping 0.5 here would treat a whole
+        stretch that now costs points as free.
+        """
         if not limit or limit<=0:return 0.
-        return 20*max(0.,end-max(start,.5*limit))/limit
+        return (10./(1-TIME_BEST_RATIO))*max(0.,end-max(start,TIME_BEST_RATIO*limit))/limit
 
     def decide(self,now,known,peers=(),requested=True,hard=False,urgent=False,
                own_inventory=0,team_empty=False,task_busy=False,

@@ -98,9 +98,24 @@ class PlacementIntents:
             self.counts['received_updates'] += 1
 
     def ready(self, now, critical=False):
+        """Has this intent been advertised well enough to lower a bomb?
+
+        Two broadcasts normally prove the reservation reached the team. Inside a
+        ``NO_COM_ZONE`` the packet never leaves the drone, so ``broadcasts`` stays
+        at zero forever and the condition can never be met: on Map06 four of the
+        five drones sat in exactly that state for the whole round and carried all
+        ten bombs to the whistle. Deconfliction is impossible where nothing can be
+        heard, so the silent case falls back to a longer grace period instead of
+        holding the bomb. Physical deconfliction survives on its own -- nearby
+        bombs are also seen by the semantic sensor, not only by radio.
+        """
         own = self.own
-        return bool(own is not None and own[6]==ACTIVE and now<own[3]
-                    and now-own[2]>=(4 if critical else 8) and self.broadcasts>=2)
+        if own is None or own[6]!=ACTIVE or now>=own[3]:
+            return False
+        settle = 4 if critical else 8
+        if self.broadcasts>=2:
+            return now-own[2]>=settle
+        return now-own[2]>=2*settle
 
 
 class IntentRadio(ResourceRadio):

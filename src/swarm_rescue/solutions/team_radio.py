@@ -26,6 +26,8 @@ class TeamRadio(Radio):
         self.last_ack = -10000
         self.last_ack_peer = None
         self.forwarded_tiles = 0
+        self.comm_dark = False
+        self.force_reenqueue = False
         self.outgoing = ('team-idle', identifier)
 
     def message(self):
@@ -140,7 +142,17 @@ class TeamRadio(Radio):
     def outstanding_age(self, now):
         return 0 if self.debt_since is None else now - self.debt_since
 
-    def prepare(self, now, position, inventory, active=True, force=False, velocity=None, wall=None, mode='independent'):
+    def prepare(self, now, position, inventory, active=True, force=False, velocity=None, wall=None,
+                mode='independent', comm_ok=True):
+        # Inside a no-communication zone every packet is dropped by the engine.
+        # Consuming the transfer queue here would delete map tiles the team
+        # never received, so freeze the queue and the send clock instead.
+        if not comm_ok:
+            self.comm_dark = True
+            return
+        if self.comm_dark:
+            self.comm_dark = False
+            self.force_reenqueue = bool(active and self.team_size > 1)
         changed = (self.grid.local_new - self.event_local_new >= self.p.event_known_trigger
                    or self.evidence.local_new - self.event_walls >= self.p.event_wall_trigger
                    or len(self.bombs) != self.event_bombs)
@@ -148,6 +160,11 @@ class TeamRadio(Radio):
         transfer_window = (2 * self.p.burst_period * math.ceil(event[1] / self.p.packet_tiles) + self.p.message_period) if event else 0
         quiet = self.p.event_period if self.debt_since is None else max(self.p.event_period, transfer_window)
         if active and self.team_size > 1 and changed and now - self.last_event >= quiet:
+            self._originate(now)
+        if self.force_reenqueue:
+            # Reconnect after a dark stretch: resend the whole snapshot rather
+            # than waiting for the next novelty trigger to fire.
+            self.force_reenqueue = False
             self._originate(now)
         period = self.p.burst_period if self.pending else self.p.message_period
         if not force and now - self.last_send < period:

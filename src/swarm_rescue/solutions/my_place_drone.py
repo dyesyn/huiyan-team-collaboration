@@ -12,7 +12,10 @@ from swarm_rescue.simulation.drone.drone_abstract import DroneAbstract
 from swarm_rescue.solutions.experiment_parameters import DEFAULTS
 from swarm_rescue.solutions.experiment_mapping import ExplorationMap
 from swarm_rescue.solutions.experiment_motion import Motion, read_measurements, safe_command
+from swarm_rescue.solutions.components.localization import PoseEstimator
 from swarm_rescue.solutions.experiment_radio import Radio
+from swarm_rescue.solutions.scale import scaled, sensor_reach
+from swarm_rescue.simulation.utils import constants
 
 class MyPlaceDrone(DroneAbstract):
     PARAMETERS = DEFAULTS
@@ -20,11 +23,12 @@ class MyPlaceDrone(DroneAbstract):
 
     def __init__(self, identifier=None, misc_data=None, display_lidar_graph=False, **kwargs):
         super().__init__(identifier=identifier, misc_data=misc_data, display_lidar_graph=display_lidar_graph, **kwargs)
-        self.p = self.PARAMETERS
+        self.p = self._scaled_parameters()
         self.grid = self.MAP_CLASS(self.size_area, self.p) if self.size_area else None
         self.radio = Radio(int(self.identifier), self.grid, self.p) if self.grid else None
         team_size = misc_data.number_drones if misc_data and misc_data.number_drones else 1
         self.motion = Motion(int(self.identifier), team_size, self.p)
+        self.pose = PoseEstimator(self.p)
         self._team_size = team_size
         self._initial_inventory = None
         self._inventory = None
@@ -42,6 +46,19 @@ class MyPlaceDrone(DroneAbstract):
         self._calls = 0
         self._history = []
         self._reported_removed = False
+
+    def _scaled_parameters(self):
+        """Distance constants optionally expressed as a fraction of sensor reach.
+
+        Off by default: turning it on changes every clearance at once, so it is
+        a hypothesis for a paired run rather than a silent improvement. See
+        ``solutions/scale.py``.
+        """
+        if not getattr(self.PARAMETERS, 'scale_to_sensor', False):
+            return self.PARAMETERS
+        fallback = constants.MAX_RANGE_LIDAR_SENSOR if constants else 230.0
+        return scaled(self.PARAMETERS, sensor_reach(self.lidar(), fallback),
+                      getattr(self.PARAMETERS, 'scale_exponent', 1.0))
 
     def define_message_for_all(self):
         return self.radio.message() if self.radio else ('experiment-idle', int(self.identifier))
@@ -62,7 +79,7 @@ class MyPlaceDrone(DroneAbstract):
             self._record_time('control', start)
             return safe_command(np.zeros(2), 0.0)
         mark = time.perf_counter()
-        obs = read_measurements(self)
+        obs = read_measurements(self, self.pose)
         self._confirm_placement(now)
         self._record_time('measure', mark)
         mark = time.perf_counter()
@@ -227,5 +244,6 @@ class MyPlaceDrone(DroneAbstract):
             messages_received=self.radio.received_packets if self.radio else 0,
             tiles_received=self.radio.received_tiles if self.radio else 0,
             turn_choices=self.motion.turn_choices, escapes=self.motion.escapes,
-            motion_modes=dict(self.motion.modes), history=self._history,
+            motion_modes=dict(self.motion.modes), localization=self.pose.summary(),
+            history=self._history,
         )

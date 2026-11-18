@@ -8,16 +8,37 @@ from collections import defaultdict
 import contextlib
 import dataclasses
 import hashlib
-import json
+import importlib
 import math
 import os
 from pathlib import Path
 import random
 import time
 
-import numpy as np
 import yaml
+import json
+import numpy as np
 
+
+class NumpyEncoder(json.JSONEncoder):
+    """处理 JSON 无法直接序列化的 numpy 类型"""
+    def default(self, obj):
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.floating):
+            return float(obj)
+        if isinstance(obj, np.bool_):
+            return bool(obj)
+        return super().default(obj)
+# 劫持原生的 json.dumps，让整个文件里所有的 json.dumps 都自动带上 cls=NumpyEncoder
+_original_dumps = json.dumps
+def _safe_dumps(*args, **kwargs):
+    kwargs['cls'] = NumpyEncoder
+    return _original_dumps(*args, **kwargs)
+json.dumps = _safe_dumps
+# ==========================
 
 def statistics(values):
     values = np.asarray(values, float)*1000
@@ -26,13 +47,55 @@ def statistics(values):
                 max_ms=float(values.max()) if len(values) else 0.)
 
 
+def resolve_zones(option, map_name):
+    """Turn the --zones option into the engine's ZonesConfig list.
+
+    'auto' reads the zones the map module actually declares, which is the only
+    way to evaluate the no-GPS / no-COM behaviour the semifinal maps are built
+    around: an empty config silently removes them.
+    """
+    if not option or option.strip().lower() == 'none':
+        return []
+    if option.strip().lower() == 'auto':
+        stem = map_name.lower()
+        # 'Map06' -> '06' (module map_06); 'Random00' -> 'random00'.
+        if stem.startswith('map') and stem[3:].isdigit():
+            stem = stem[3:]
+        module = importlib.import_module(f'swarm_rescue.maps.map_{stem}')
+        walls = importlib.import_module(module.__name__.replace('.map_', '.walls_'))
+        return [name for name, _, _ in getattr(walls, 'ZONE_SPECS', ())]
+    return [name.strip() for name in option.split(',') if name.strip()]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--map', choices=tuple(f'Map{i:02}' for i in range(1, 6)), required=True)
+    parser.add_argument('--map', required=True,
+                        help='Map class name, e.g. Map06 or a generated Random00')
     parser.add_argument('--seed', type=int, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--source', type=Path, help='Optional frozen complete solution package')
+    parser.add_argument('--zones', default='none',
+                        help="'none' (default), 'auto' (the map's own ZONE_SPECS) "
+                             "or a comma list such as NO_COM_ZONE,NO_GPS_ZONE")
+    parser.add_argument('--cpu-rays', action='store_true',
+                        help='Force the engine CPU ray-casting path. The playground '
+                             'otherwise compiles GL compute shaders, which abort the '
+                             'process without a traceback on machines without a GL 4.3 '
+                             'context (headless CI, most VMs). Slower but identical maths.')
+    parser.add_argument('--walltime', type=float, default=None,
+                        help='Local experiment only: override the map wall-clock limit. '
+                             'The step limit is untouched, so this asks "how good does the '
+                             'map get if the clock quits ending the round first" and is NOT '
+                             'what a slow machine will see.')
+    parser.add_argument('--snapshot-every', type=int, default=0, metavar='N',
+                        help='Save every drone grid state every N steps to snapshots.npz, '
+                             'so the map-score-versus-step curve can be scored offline.')
     args = parser.parse_args()
+    if args.cpu_rays:
+        # ClosedPlayground picks shaders unless the platform looks like macOS;
+        # patching that check selects the engine's own CPU fallback.
+        import platform as platform_module
+        platform_module.system = lambda: 'Darwin'
     root = Path.cwd().resolve()
     if not (root/'config/competition_place_eval_plan.yml').is_file():
         root = Path(__file__).resolve().parents[3]
@@ -58,6 +121,7 @@ def main():
             self.samples = defaultdict(list)
             self.illegal = 0
             self.trajectory = []
+            self.grid_snapshots = []
 
         def _record_time(self, name, start):
             elapsed = time.perf_counter()-start
@@ -73,6 +137,8 @@ def main():
                 position = self.measured_gps_position()
                 if position is not None and np.isfinite(position).all():
                     self.trajectory.append((int(self.elapsed_timestep), tuple(map(float, position))))
+                if args.snapshot_every and self.elapsed_timestep % args.snapshot_every == 0:
+                    self.grid_snapshots.append((int(self.elapsed_timestep), self.grid.state.copy()))
             return command
 
     entry.PLACE_DRONE_CLASS = Instrumented
@@ -82,6 +148,13 @@ def main():
         def _configure_map_for_team(self, the_map, config, mode):
             super()._configure_map_for_team(the_map, config, mode)
             self.test_drones = list(the_map.drones)
+            if args.walltime is not None:
+                # The GUI owns both the clock it stops the round on and the copy
+                # each drone quotes in its own submission policy; a local run
+                # that wants the full step budget has to lift both.
+                the_map._max_walltime_limit = args.walltime
+                for drone in self.test_drones:
+                    drone._misc_data.max_walltime_limit = args.walltime
 
         def one_round(self, config, number, *positional, **keywords):
             result = super().one_round(config, number, *positional, **keywords)
@@ -104,6 +177,24 @@ def main():
                 timing={key:statistics([v for d in drones for v in d.samples[key]])
                         for key in ('control', 'mapping', 'motion', 'planning', 'send', 'receive')},
                 difficulty='pending')
+
+            # 新增：递归转换字典里的 numpy 类型为 python 原生类型，防止 json.dumps 报错
+            def convert_numpy(obj):
+                if isinstance(obj, dict):
+                    return {k: convert_numpy(v) for k, v in obj.items()}
+                elif isinstance(obj, list):
+                    return [convert_numpy(i) for i in obj]
+                elif isinstance(obj, np.ndarray):
+                    return obj.tolist()
+                elif isinstance(obj, np.integer):
+                    return int(obj)
+                elif isinstance(obj, np.floating):
+                    return float(obj)
+                elif isinstance(obj, np.bool_):
+                    return bool(obj)
+                return obj
+
+            record = convert_numpy(record)
             record['submission_valid'] = bool(selected is not None
                 and selected._exploration_map_submission.shape == (selected.grid.height, selected.grid.width)
                 and set(np.unique(selected._exploration_map_submission)).issubset({0, 1}))
@@ -114,10 +205,15 @@ def main():
                     [:d.grid.height, :d.grid.width])
             np.savez_compressed(episode/'final_maps.npz', **{
                 f'drone_{d.identifier}_{name}':getattr(d.grid,name) for d in drones
-                for name in ('state','stamp','source','semantic_stamp','log_odds')})
+                for name in ('state','stamp','source','semantic_stamp','log_odds','wall_memory')
+                if hasattr(d.grid,name)})
+            if args.snapshot_every:
+                np.savez_compressed(episode/'snapshots.npz', **{
+                    f'drone_{d.identifier}_step_{step}':state
+                    for d in drones for step, state in d.grid_snapshots})
             (episode/'traces.json').write_text(json.dumps([
                 dict(id=int(d.identifier), trajectory=d.trajectory) for d in drones]))
-            (episode/'diagnostics.json').write_text(json.dumps(record, indent=2))
+            (episode/'diagnostics.json').write_text(json.dumps(record, indent=2, cls=NumpyEncoder))
             self.record = record
             return result
 
@@ -126,7 +222,8 @@ def main():
     config = yaml.safe_load((root/'config/competition_place_eval_plan.yml').read_text())
     config.update(stat_saving_enabled=False, state_recording_enabled=False, video_capture_enabled=False)
     config['evaluation_plan'] = [dict(map_name=args.map, team_mode='place', nb_rounds=1,
-        config_weight=1, number_drones=5, initial_bombs_per_drone=2, zones_config=[])]
+        config_weight=1, number_drones=5, initial_bombs_per_drone=2,
+        zones_config=resolve_zones(args.zones, args.map))]
     config_path = episode/'config.yml'
     config_path.write_text(yaml.safe_dump(config))
     os.environ['SWARM_RESCUE_RESULT_PATH'] = str(episode)

@@ -61,4 +61,23 @@ class Parameters:
     emergency_step_fraction: float = 0.93
     walltime_reserve: float = 8.0
     walltime_reserve_fraction: float = 0.1
+    # Dead reckoning: a single physics step cannot travel further than this.
+    odometry_step_clip: float = 12.0
+    # Scan-to-map refinement inside a no-GPS zone.
+    match_period: int = 3
+    match_max_points: int = 64
+    match_min_points: int = 8
+    match_coarse_shift: float = 6.0
+    match_fine_shift: float = 1.5
+    match_coarse_angle_deg: float = 2.0
+    match_fine_angle_deg: float = 1.0
+    match_shift_penalty: float = 0.002
+    match_max_shift: float = 10.0
+    match_min_contrast: float = 0.03
+    match_min_inside: float = 0.8
+    match_min_score: float = 0.15
+    # Express the distance constants as a fraction of the sensor's reach.
+    # Off until a paired run shows it does not cost score on the nine maps.
+    scale_to_sensor: bool = False
+    scale_exponent: float = 1.0
 DEFAULTS = Parameters()

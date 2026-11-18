@@ -5,7 +5,7 @@ The map adapter copies only the three-state grid at bounded intervals. Uniform
 one pass. Unknown cells and the inflated non-free footprint are never traversed.
 """
 from collections import Counter, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 import cv2
@@ -33,6 +33,15 @@ class PlannerParameters:
     progress_distance: float = 20.0
     failure_ttl: int = 180
     cruise_speed: float = 2.5
+    # Narrow-passage fallback. The normal inflation is deliberately
+    # conservative (hull radius + margin + one grid diagonal); on Map08 it
+    # erodes a real ~96 px S-bend between the walls at x=-230 and x=-130 down
+    # to zero walkable cells, so the BFS reports the entire unexplored west
+    # half as unreachable and the drone idles in a fully mapped pocket. Only
+    # when *no* frontier can be reached do we retry with an inflation tied to
+    # the physical hull, and only for that one path.
+    squeeze_robot_radius: float = 12.0
+    squeeze_safety_margin: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -168,6 +177,9 @@ class FrontierPlanner:
         self.preference = preference
         self.snapshot = None
         self.walkable = None
+        self.base_walkable = None
+        self.squeeze_walkable = None
+        self.squeezed = False
         self.path = ()
         self.world_path = np.empty((0, 2))
         self.goal = None
@@ -210,6 +222,12 @@ class FrontierPlanner:
     def _clear(self, reason, now, failed=False):
         if failed and self.goal is not None:
             self.failed[self.goal] = now + self.p.failure_ttl
+        if self.squeezed:
+            # The relaxed inflation is a property of one path, never of the
+            # planner. The next search starts conservative again.
+            self.squeezed = False
+            if self.base_walkable is not None:
+                self.walkable = self.base_walkable
         self.path, self.goal, self.anchor = (), None, None
         self.world_path = np.empty((0, 2))
         self.index = 0
@@ -228,9 +246,15 @@ class FrontierPlanner:
         if self.snapshot is not None and np.array_equal(grid.state, self.snapshot.state):
             return False
         self.snapshot = GridSnapshot.from_grid(grid)
-        self.walkable = traversable(self.snapshot, self.p)
+        self.base_walkable = traversable(self.snapshot, self.p)
+        self.squeeze_walkable = traversable(self.snapshot, self._squeeze_parameters())
+        self.walkable = self.squeeze_walkable if self.squeezed else self.base_walkable
         self.counts['map_refreshes'] += 1
         return True
+
+    def _squeeze_parameters(self):
+        return replace(self.p, robot_radius=self.p.squeeze_robot_radius,
+                       safety_margin=self.p.squeeze_safety_margin)
 
     def _select(self, position, peers, heading, now):
         self.last_search = now
@@ -260,7 +284,52 @@ class FrontierPlanner:
             self.status = 'tracking'
             self.counts['goals_selected'] += 1
             return
-        groups = extract_frontiers(self.snapshot.state, self.p.min_frontier_cells)
+        all_groups = extract_frontiers(self.snapshot.state, self.p.min_frontier_cells)
+        candidates, n_groups = self._candidates(all_groups, search, start, position, peers, heading)
+        self.counts['frontier_groups'] += n_groups
+        if not candidates and all_groups and self.squeeze_walkable is not None:
+            # A conservative inflation can seal a genuine narrow passage. When
+            # it leaves the map with visible frontiers but zero reachable ones,
+            # retry the *same* BFS with an inflation tied to the physical hull.
+            # The relaxed mask is kept only until _clear() ends this path, so
+            # ordinary exploration never drives through tight geometry.
+            squeezed = reachable_paths(self.squeeze_walkable, start, self.p.max_expansions)
+            self.counts['squeeze_searches'] += 1
+            if squeezed is not None:
+                alternative, n_alt = self._candidates(
+                    all_groups, squeezed, start, position, peers, heading)
+                if alternative:
+                    candidates, search = alternative, squeezed
+                    self.counts['squeeze_paths'] += 1
+                    self.counts['squeeze_groups'] += n_alt
+                    self.squeezed = True
+                    self.walkable = self.squeeze_walkable
+                    self.last_expansions = squeezed[3]
+        if not candidates:
+            self.status = 'no_reachable_frontier'
+            self.counts[self.status] += 1
+            return
+        candidates = self._rank_candidates(candidates, search, position, heading, now)
+        self.goal = max(candidates, key=lambda cell: (candidates[cell][0], -cell[0], -cell[1]))
+        self.anchor = candidates[self.goal][1]
+        self.path = reconstruct_path(search, self.goal)
+        self.world_path = np.asarray([self.snapshot.world(cell) for cell in self.path])
+        self.index = 0
+        self.progress_position = np.asarray(position).copy()
+        self.progress_step = now
+        self.status = 'tracking'
+        self.counts['goals_selected'] += 1
+
+    def _candidates(self, groups, search, start, position, peers, heading):
+        """Score standoff waypoints beside frontier groups reachable in ``search``.
+
+        ``traversable`` erodes free space by the inflated hull, so the last few
+        cells before the unknown are never walkable; ``near_reachable`` dilates
+        the BFS-visited set by ``standoff_cells`` to decide which groups are
+        worth sampling. Extracting this lets the narrow-passage retry reuse the
+        exact same scoring on a second, less conservative BFS.
+        """
+        costs = search[0]
         near_reachable = cv2.dilate((costs >= 0).astype(np.uint8),
                                    np.ones((2*self.p.standoff_cells+1,)*2, np.uint8))
         groups = [f for f in groups if near_reachable[f.cells[:,0], f.cells[:,1]].any()]
@@ -301,21 +370,7 @@ class FrontierPlanner:
                 previous = candidates.get(goal)
                 if previous is None or score > previous[0]:
                     candidates[goal] = (score, (row, col))
-        self.counts['frontier_groups'] += len(groups)
-        if not candidates:
-            self.status = 'no_reachable_frontier'
-            self.counts[self.status] += 1
-            return
-        candidates = self._rank_candidates(candidates, search, position, heading, now)
-        self.goal = max(candidates, key=lambda cell: (candidates[cell][0], -cell[0], -cell[1]))
-        self.anchor = candidates[self.goal][1]
-        self.path = reconstruct_path(search, self.goal)
-        self.world_path = np.asarray([self.snapshot.world(cell) for cell in self.path])
-        self.index = 0
-        self.progress_position = np.asarray(position).copy()
-        self.progress_step = now
-        self.status = 'tracking'
-        self.counts['goals_selected'] += 1
+        return candidates, len(groups)
 
     def _rank_candidates(self, candidates, search, position, heading, now):
         """Optional local ranking seam; default preserves every original score."""
@@ -396,4 +451,5 @@ class FrontierPlanner:
 
     def diagnostics(self):
         return dict(status=self.status, goal=self.goal, remaining_cells=max(0, len(self.path)-self.index),
-                    expansions=self.last_expansions, counters=dict(self.counts))
+                    expansions=self.last_expansions, squeezed=bool(self.squeezed),
+                    counters=dict(self.counts))

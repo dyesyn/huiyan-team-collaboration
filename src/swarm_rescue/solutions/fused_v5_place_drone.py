@@ -132,6 +132,10 @@ class FusedV5PlaceDrone(FusedV3PlaceDrone):
                 nearby=self.wall_value.value(active.task.target)
             remaining=self.remaining_budget
             if self.resource_critical:remaining=min(remaining,50*self.carried_bombs_count())
+            # Measured 2026-11-15: passing the true budget as a separate horizon
+            # (so the clamp cannot open the release window early) is a *loss* on
+            # this map set -- see doc/复赛-我方改动记录.md §15.1. The early release
+            # a hurt drone gets from the clamp is a release valve, not a bug.
             candidate=self.opportunity.decide(now,self.carried_bombs_count(),remaining,
                                                self.wall_value.scale,current,nearby,safe)
             own=self.intents.own
@@ -139,7 +143,13 @@ class FusedV5PlaceDrone(FusedV3PlaceDrone):
                 shared=gain['confirmed_remaining']-gain['remaining']
                 conflict=(dict(shared=shared,gain=gain['confirmed_remaining'],peers=[r[0] for r in self.intents.blocking(now)])
                     if shared>=max(128.,.15*self.wall_value.scale) and shared>=.55*gain['confirmed_remaining'] else None)
-                if conflict is not None:
+                # Yielding is symmetric, so a crowd can deadlock: on Map06 three
+                # of five drones converged on one dense pocket, each saw the other
+                # two as already claiming it, and none of them ever declared a
+                # single intent -- they ended the round carrying all their bombs.
+                # Give the claimed area one deterministic owner instead (lowest
+                # identifier), so a shared pocket is serialised, not abandoned.
+                if conflict is not None and any(r[0]<self.identifier for r in self.intents.blocking(now)):
                     if own is not None and own[6]==ACTIVE:
                         self.intents.events.append(dict(step=now,event='yield',**conflict))
                         self.intents.counts['yielded']+=1

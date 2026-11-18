@@ -112,3 +112,7 @@ tests/map_score/__pycache__/
 venv/
 /swarm-eod-main.zip
 /swarm-eod-main.zip:Zone.Identifier
+
+# Agent workspace notes and ad-hoc archives: never part of the deliverable
+/.workbuddy/
+*.tar.gz

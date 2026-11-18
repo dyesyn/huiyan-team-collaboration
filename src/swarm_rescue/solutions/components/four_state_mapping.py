@@ -70,6 +70,15 @@ class FourStateMapping(RadarMapping):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.semantic_stamp=np.zeros_like(self.stamp)
+        #: Every cell ever committed as WALL, kept after the live state demotes
+        #: it to FREE. Evidence accounting only -- it is *not* what gets
+        #: submitted. It exists to answer, with numbers, whether "a wall our own
+        #: bomb removed" should still be reported: replaying Map06 (mem06b)
+        #: showed 78 % of these cells are ordinary corrections, not blast
+        #: damage, and reporting them costs 0.17-3.06 map points per drone
+        #: (doc/复赛-我方改动记录.md §15.2). Planning and submission both read
+        #: ``state``; ``wall_cells()`` is the accumulated view for audits.
+        self.wall_memory=np.zeros_like(self.state,bool)
         self.semantic_revision=0
         self.identifier=0  # replaced from runtime identifier before control
         self.semantic_counts=Counter()
@@ -81,6 +90,10 @@ class FourStateMapping(RadarMapping):
         """Explicit semantic observation or separated clear-through correction."""
         flat=np.asarray(flat,dtype=int)
         if not len(flat):return 0
+        if value==FREE:
+            # The one statement that can retire accumulated wall evidence: an
+            # explicit correction (clear-through verification), never a ray.
+            self.wall_memory.ravel()[flat]=False
         return self._apply(flat,np.full(len(flat),value,np.uint8),
             np.full(len(flat),now,np.int32),np.full(len(flat),source,np.int16),now,local=True,
             semantic=np.full(len(flat),now+1,np.int32))  # zero means no proof
@@ -104,6 +117,8 @@ class FourStateMapping(RadarMapping):
         self.semantic_counts['explicit_corrections']+=int(np.count_nonzero((old==3)&(values!=3)))
         self.semantic_revision+=int(np.any(incoming!=clock) or np.any((old==3)!=(values==3)))
         self.wall_changes+=int(np.count_nonzero((values==WALL)&(old!=WALL)))
+        if np.any(values==WALL):
+            self.wall_memory.ravel()[flat[values==WALL]]=True
         self.state.ravel()[flat]=values;self.stamp.ravel()[flat]=stamps
         self.source.ravel()[flat]=sources;self.semantic_stamp.ravel()[flat]=incoming
         self.known_count+=new
@@ -156,6 +171,10 @@ class FourStateMapping(RadarMapping):
         # become scoring walls through the old final padding operation.
         r=self.p.resolution
         return np.repeat(np.repeat((self.state==WALL).astype(np.uint8),r,0),r,1)[:self.height,:self.width]
+
+    def wall_cells(self):
+        """Live walls plus every wall ever confirmed here (see ``wall_memory``)."""
+        return (self.state==WALL)|self.wall_memory
 
     def build_submission(self,now,evidence):
         return super().build_submission(now,evidence)*self.submission()
