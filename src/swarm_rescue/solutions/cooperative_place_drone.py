@@ -8,6 +8,7 @@ from swarm_rescue.solutions.team_evidence import WallEvidence
 from swarm_rescue.solutions.team_radio import TeamRadio
 from swarm_rescue.solutions.team_behavior import TeamBehavior
 from swarm_rescue.solutions.components.mapping import RadarMapping
+from swarm_rescue.solutions.components.scan_matching import ScanMatcher
 from swarm_rescue.solutions.components.placement import AlongRoutePlacement, BombDeployment
 from swarm_rescue.solutions.components.submission import SubmissionPolicy
 
@@ -24,6 +25,7 @@ class CooperativePlaceDrone(MyPlaceDrone):
         self.team = TeamBehavior(int(self.identifier), self.p)
         self.placement = self.PLACEMENT_CLASS()
         self.deployment = BombDeployment(int(self.identifier), self.p)
+        self.matcher = ScanMatcher(self.p)
         self.ordinary_mode = 'sensor_missing'
 
     def control(self):
@@ -37,7 +39,8 @@ class CooperativePlaceDrone(MyPlaceDrone):
             self._record_time('control', start)
             return safe_command(np.zeros(2), 0.)
         mark = time.perf_counter()
-        obs = read_measurements(self)
+        obs = read_measurements(self, self.pose)
+        self._localize(obs, now)
         self._confirm_placement(now)
         self._record_time('measure', mark)
         mark = time.perf_counter()
@@ -58,7 +61,7 @@ class CooperativePlaceDrone(MyPlaceDrone):
         self._record_time('bomb', mark)
         mark = time.perf_counter()
         self.radio.prepare(now, obs.position, self.carried_bombs_count(), velocity=obs.velocity,
-                           wall=self.team.wall, mode=self.team.mode)
+                           wall=self.team.wall, mode=self.team.mode, comm_ok=self._comm_ok())
         self._record_time('send', mark)
         mark = time.perf_counter()
         self._maybe_submit(now)
@@ -82,7 +85,43 @@ class CooperativePlaceDrone(MyPlaceDrone):
         self.ordinary_mode = next((mode for mode, count in self.motion.modes.items() if count > before[mode]), 'sensor_missing')
         return self.team.command(obs, self.grid, self.radio, self.motion, now, angles, sites, ordinary, self.ordinary_mode)
 
+    def _localize(self, obs, now):
+        """Refine a dead-reckoned pose against the map; no-op while a fix exists.
+
+        The engine disables GPS *and* compass inside a NO_GPS_ZONE. The pose
+        estimator integrates the odometer from the last fix; this matcher keeps
+        the integration from compounding by aligning the current scan with the
+        wall cells already mapped. Runs before mapping so the corrected pose is
+        the one written into the grid.
+        """
+        if not self.pose.coasting or obs.position is None or obs.lidar is None:
+            return
+        period = max(1, int(self.p.match_period))
+        if now % period:
+            return
+        refined = self.matcher.correct(self.grid, obs.position, obs.heading,
+                                       obs.lidar, self.lidar_rays_angles())
+        if refined is None:
+            return
+        obs.position = refined[0]
+        obs.heading = refined[1]
+        self.pose.position = refined[0].copy()
+        self.pose.heading = refined[1]
+
+    def _comm_ok(self):
+        """False inside a no-communication zone (or while the link is down)."""
+        probe = getattr(self, 'communicator_is_disabled', None)
+        try:
+            return not bool(probe()) if callable(probe) else True
+        except Exception:
+            return True
+
     def _update_mapping(self, obs, now):
+        # The engine owns the sensor span; the map must measure against the
+        # same number or no-hit rays are promoted to walls.
+        sensor = self.lidar() if hasattr(self, 'lidar') else None
+        if sensor is not None:
+            self.grid.sync_sensor_range(getattr(sensor, 'max_range', None))
         self.grid.update(obs, self.lidar_rays_angles(), now, int(self.identifier),
                          tuple(event[3] for event in self.radio.bombs.values()))
 

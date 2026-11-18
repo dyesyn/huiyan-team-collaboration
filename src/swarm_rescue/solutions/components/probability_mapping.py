@@ -34,10 +34,21 @@ class ProbabilityMapping(FourStateMapping):
         self.probability_counts = Counter()
         self.evidence_traces = {}
         self._observation_view = None
+        self._current_speed = 0.0  # 新增：记录当前步的速度
 
     def observe(self, position, heading, lidar, angles, semantic, now, source, known_bombs=()):
         valid = (position is not None and heading is not None and lidar is not None
                  and np.isfinite(position).all() and math.isfinite(heading))
+
+        if valid:
+            # Diagnostic only: displacement per physics step (px/timestep, the
+            # same unit measured_velocity() returns). observe() runs at the
+            # mapping cadence, so divide by that period, not by wall time.
+            if getattr(self, '_last_pos', None) is not None:
+                displacement = float(np.linalg.norm(np.asarray(position) - self._last_pos))
+                self._current_speed = displacement / max(1, int(self.p.mapping_period))
+            self._last_pos = np.asarray(position)
+
         self._observation_view = (np.asarray(position), heading) if valid else None
         try:
             # Reuse ray projection, per-scan cell deduplication, semantic masks
@@ -97,6 +108,10 @@ class ProbabilityMapping(FourStateMapping):
         self.evidence_y.ravel()[flat] = y
         self.evidence_heading.ravel()[flat] = heading
         self.probability_counts['accepted_samples'] += len(flat)
+        # Classification stays on the fixed thresholds until a speed-dependent
+        # variant is shown to beat it on fixed-input replays; see
+        # UNADOPTED_ALGORITHMS.md for why a computed-but-unused gate is worse
+        # than none at all.
         confirmed = (odds >= WALL_THRESHOLD) | (odds <= FREE_THRESHOLD)
         predicted = np.where(odds >= WALL_THRESHOLD, WALL, FREE).astype(np.uint8)
         commit = flat[confirmed]

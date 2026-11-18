@@ -318,6 +318,56 @@ class Checks(unittest.TestCase):
         self.assertEqual(planner.goal,task)
         self.assertEqual(planner.counts['searches'],1)
 
+    @staticmethod
+    def _chicane():
+        """Two staggered walls with only an S-shaped ~80 px slot between them.
+
+        Mirrors Map08's walls at x=-230 / x=-130: going west means crossing the
+        eastern wall high, dropping inside the slot, then crossing the western
+        wall low. with a 4-cell wall the conservative 35 px erosion removes the
+        slot entirely even though the hull (24 px) fits easily.
+        """
+        state=np.zeros((40,50),np.uint8)
+        state[:,6:]=FREE
+        state[0:25,18:22]=WALL
+        state[15:,30:34]=WALL
+        return grid_for(state)
+
+    def test_conservative_inflation_seals_a_real_narrow_passage(self):
+        grid=self._chicane()
+        obs=observation(grid,(20,42))
+        disabled=replace(PlannerParameters(),squeeze_robot_radius=17.,
+                         squeeze_safety_margin=7.)
+        planner=FrontierPlanner(0,disabled)
+        self.assertIsNone(planner.update(grid,obs,12,heading=0.))
+        self.assertEqual(planner.status,'no_reachable_frontier')
+        self.assertFalse(planner.squeezed)
+        self.assertEqual(planner.counts['squeeze_searches'],1)
+        self.assertGreater(planner.counts['no_reachable_frontier'],0)
+
+    def test_squeeze_reopens_the_passage_for_one_path_only(self):
+        grid=self._chicane()
+        obs=observation(grid,(20,42))
+        planner=FrontierPlanner(0)
+        self.assertIsNotNone(planner.update(grid,obs,12,heading=0.))
+        self.assertEqual(planner.status,'tracking')
+        self.assertTrue(planner.squeezed)
+        self.assertEqual(planner.counts['squeeze_paths'],1)
+        self.assertLess(planner.goal[1],18)  # west of the first wall
+        self.assertTrue(all(planner.walkable[cell] for cell in planner.path))
+        # A path ending restores the conservative mask; the relaxation is never
+        # a persistent property of the planner or of the next search.
+        planner._clear('goal_reached',24)
+        self.assertFalse(planner.squeezed)
+        self.assertIs(planner.walkable,planner.base_walkable)
+
+    def test_no_frontiers_at_all_does_not_invoke_squeeze(self):
+        grid=grid_for(np.full((40,50),FREE,np.uint8))
+        planner=FrontierPlanner(0)
+        self.assertIsNone(planner.update(grid,observation(grid,(20,42)),12,heading=0.))
+        self.assertEqual(planner.status,'no_reachable_frontier')
+        self.assertEqual(planner.counts['squeeze_searches'],0)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

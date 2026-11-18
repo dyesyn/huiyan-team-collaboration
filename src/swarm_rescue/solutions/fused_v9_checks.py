@@ -27,6 +27,35 @@ class Checks(unittest.TestCase):
         for now in range(24,200,12):sample(g,[1],now)
         self.assertEqual(g.state.flat[2440],1)
         self.assertEqual(g.known_count,1);self.assertEqual(g.probability_counts['wall_to_free'],1)
+        # The live state clears (planning must see the bombed corridor open) but
+        # the wall set keeps it: the map is scored against the pre-round arena.
+        self.assertTrue(g.wall_memory.flat[2440])
+        self.assertTrue(g.wall_cells().flat[2440])
+
+    def test_wall_memory_keeps_demotions_but_submission_does_not_report_them(self):
+        """Memory is evidence accounting, not an output policy.
+
+        Replaying the 2026-11-15 Map06 window run (``scripts/wall_memory_audit``)
+        showed the demoted set is 78 % phantom walls, so reporting it costs more
+        phantom charge than it earns in credit. The mechanism is kept so the
+        experiment stays reproducible; ``_build_submission_grid`` reports the
+        live state.
+        """
+        from swarm_rescue.solutions.components.submission_output import submission_grid
+        g=grid();sample(g,[2],0);sample(g,[2],12)
+        cell=divmod(2440,g.cols)
+        self.assertEqual(g.state[cell],2)
+        for now in range(24,200,12):sample(g,[1],now)
+        self.assertEqual(g.state[cell],1)
+        row,col=cell[0]*g.p.resolution+4,cell[1]*g.p.resolution+4
+        live=submission_grid(g);remembered=submission_grid(g,g.wall_cells())
+        self.assertEqual(int(live[row,col]),0)
+        self.assertEqual(int(remembered[row,col]),1)
+        self.assertGreater(int(remembered.sum())-int(live.sum()),100)
+        # An explicit clear-through correction retires the memory too.
+        g.classify([2440],1,300,0)
+        self.assertFalse(g.wall_memory[cell])
+        self.assertEqual(int(submission_grid(g,g.wall_cells()).sum()),int(live.sum()))
 
     def test_same_scan_duplicates_and_correlated_views_are_bounded(self):
         g=grid();sample(g,[2]*100,0,flat=[2440]*100)

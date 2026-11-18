@@ -32,7 +32,12 @@ class ExplorationMap:
         x = np.arange(self.cols) * r + np.minimum(r, self.width - np.arange(self.cols) * r) / 2 - self.width / 2
         y = self.height / 2 - (np.arange(self.rows) * r + np.minimum(r, self.height - np.arange(self.rows) * r) / 2)
         self.cx, self.cy = np.meshgrid(x, y)
-        self.samples = np.arange(r / 2, self.p.lidar_range, r / 2)
+        # The lidar's reach is a runtime fact, not a tuning constant: the
+        # semifinal engine shortened it, and a stale value silently turns every
+        # no-hit ray into a wall at that stale distance. sync_sensor_range()
+        # adopts the sensor's own max_range; the parameter is only the seed.
+        self.ray_range = float(self.p.lidar_range)
+        self.samples = np.arange(r / 2, self.ray_range, r / 2)
         self.tile_cols = math.ceil(self.cols / self.p.tile_size)
         self.tile_rows = math.ceil(self.rows / self.p.tile_size)
         self.dirty = deque()
@@ -42,6 +47,26 @@ class ExplorationMap:
     @property
     def cell_count(self):
         return self.rows * self.cols
+
+    def sync_sensor_range(self, span):
+        """Adopt the mounted sensor's real maximum range.
+
+        Rays without a return are reported at exactly `max_range`, so the
+        hit test must compare against that same number. Returns True only when
+        the span actually changed.
+        """
+        try:
+            span = float(span)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(span) or span <= 0:
+            return False
+        if abs(span - self.ray_range) < 1e-6:
+            return False
+        self.ray_range = span
+        r = self.p.resolution
+        self.samples = np.arange(r / 2, max(span, r), r / 2)
+        return True
 
     def indices(self, x, y):
         col = np.floor((np.asarray(x) + self.width / 2) / self.p.resolution).astype(int)
@@ -99,8 +124,9 @@ class ExplorationMap:
         if not np.any(valid):
             return
         a, d = (np.asarray(angles)[valid], distances[valid])
-        hit = d < self.p.lidar_range - self.p.no_hit_margin
-        ranges = np.minimum(d, self.p.lidar_range - self.p.no_hit_margin)
+        span = self.ray_range
+        hit = d < span - self.p.no_hit_margin
+        ranges = np.minimum(d, span - self.p.no_hit_margin)
         transient = np.zeros(len(d), dtype=bool)
         for obj in semantic or ():
             if obj.entity_type.name not in ('DRONE', 'BOMB', 'DISPOSAL_CENTER', 'OTHER'):

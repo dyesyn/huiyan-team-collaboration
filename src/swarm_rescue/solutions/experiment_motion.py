@@ -14,7 +14,7 @@ class Measurements:
     lidar: object = None
     semantic: object = None
 
-def read_measurements(drone):
+def read_measurements(drone, pose=None):
 
     def finite_vector(value, length):
         if value is None:
@@ -27,6 +27,11 @@ def read_measurements(drone):
     if heading is not None and (not math.isfinite(heading)):
         heading = None
     odo = finite_vector(drone.odometer_values(), 3)
+    if pose is not None:
+        # Inside a NO_GPS_ZONE the fix and the compass both disappear; the
+        # estimator keeps a pose alive from the odometer alone. With a fix
+        # available it is a pass-through and changes nothing.
+        position, heading, velocity = pose.resolve(position, heading, velocity, odo)
     local = None if odo is None else odo[0] * np.array([math.cos(odo[1] - odo[2]), math.sin(odo[1] - odo[2])])
     lidar = drone.lidar_values()
     if lidar is not None:
